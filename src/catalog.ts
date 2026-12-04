@@ -72,6 +72,7 @@ export interface ExtractSourceMeta {
   subtypeHint?: string;
   isAdultNamespace?: boolean;
   defaultCharset?: string;
+  isMirror?: boolean;
 }
 
 export type ExtractResponse =

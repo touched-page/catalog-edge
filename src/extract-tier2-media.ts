@@ -57,26 +57,63 @@ function schemaMediaType(ld: Record<string, unknown> | undefined, ogType: string
   return { mediaType: 'book' };
 }
 
+const EROGAMESCAPE_EXTERNAL_IMAGE_HOSTS = [
+  'dmm.co.jp',
+  'getchu.com',
+  'erogamescape.dyndns.org',
+  'erogamescape.org',
+  'dlsite.jp',
+  'dlsite.com',
+];
+
+function isPreferredErogamescapeCoverHost(urlStr: string): boolean {
+  if (!URL.canParse(urlStr)) return false;
+  const host = new URL(urlStr).hostname.toLowerCase().replace(/\.+$/, '');
+  return EROGAMESCAPE_EXTERNAL_IMAGE_HOSTS.some(domain => host === domain || host.endsWith(`.${domain}`));
+}
+
 function extractErogamescape(html: string, s: ExtractSourceMeta, meta: Map<string, string>, baseUrl: string): Candidate | null {
+  const isMirror = Boolean(s.isMirror)
+    || (URL.canParse(baseUrl) && new URL(baseUrl).hostname.toLowerCase().replace(/\.+$/, '') === 'koko.kyara.top');
+  if (isMirror && !/erogamescape/i.test(extractTitleTag(html))) return null;
+
   const rawTitle = firstHtmlText(html, [
     /<div\b[^>]*id=["']game_title["'][^>]*>([\s\S]*?)<\/div>/i,
-    /<div\b[^>]*id=["']soft-title["'][^>]*>([\s\S]*?)<\/div>/i,
+    /<(?:div|h1)\b[^>]*id=["']soft-title["'][^>]*>([\s\S]*?)<\/(?:div|h1)>/i,
     /<h1\b[^>]*>([\s\S]*?)<\/h1>/i,
   ]) || meta.get('og:title') || extractTitleTag(html);
   const title = cleanTitle(rawTitle, MEDIA_SUFFIXES.erogamescape);
-  if (!title) return null;
+  if (!title || /^erogamescape(?:\s*[-－–—]\s*エロゲー批評空間)?$/i.test(title)) return null;
   const brand = firstHtmlText(html, [
+    /<tr\b[^>]*id=["']brand["'][^>]*>[\s\S]*?<a\b[^>]*>([\s\S]*?)<\/a>/i,
+    /<tr\b[^>]*id=["']brand["'][^>]*>[\s\S]*?<th[^>]*>[\s\S]*?<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/i,
+    /<tr\b[^>]*id=["']brand["'][^>]*>\s*<td[^>]*>[\s\S]*?<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>/i,
     /<tr\b[^>]*id=["']brand["'][^>]*>[\s\S]*?<td[^>]*>([\s\S]*?)<\/td>/i,
     /<tr\b[^>]*id=["']brand["'][^>]*>([\s\S]*?)<\/tr>/i,
   ]) || undefined;
-  const sell = firstHtmlText(html, [/<tr\b[^>]*id=["']sellday["'][^>]*>([\s\S]*?)<\/tr>/i]);
-  const coverUrl = normalizeCoverUrl(
+  const sell = firstHtmlText(html, [
+    /<tr\b[^>]*id=["']sellday["'][^>]*>[\s\S]*?<td[^>]*>([\s\S]*?)<\/td>/i,
+    /<tr\b[^>]*id=["']sellday["'][^>]*>([\s\S]*?)<\/tr>/i,
+  ]);
+  const primaryCover = normalizeCoverUrl(
     firstHtmlAttr(html, [
-      /<div\b[^>]*id=["'](?:main_)?image["'][^>]*>[\s\S]*?<img\b[^>]*src=["']([^"']+)["']/i,
-      /<img\b[^>]*src=["']([^"']*(?:dmm\.co\.jp|getchu\.com|erogamescape)[^"']+)["']/i,
-    ]) || meta.get('og:image'),
+      /<div\b[^>]*id=["'](?:main_|soft_)?image["'][^>]*>[\s\S]*?<img\b[^>]*src=["']([^"']+)["']/i,
+    ]),
     baseUrl,
   );
+  const externalCover = normalizeCoverUrl(
+    firstHtmlAttr(html, [
+      /<img\b[^>]*src=["']([^"']*(?:dmm\.co\.jp|getchu\.com|dlsite\.jp|dlsite\.com|erogamescape)[^"']+)["']/i,
+    ]),
+    baseUrl,
+  );
+  const ogCover = normalizeCoverUrl(meta.get('og:image'), baseUrl);
+  const coverUrl = (primaryCover && isPreferredErogamescapeCoverHost(primaryCover))
+    ? primaryCover
+    : (externalCover
+      || (ogCover && isPreferredErogamescapeCoverHost(ogCover) ? ogCover : undefined)
+      || primaryCover
+      || ogCover);
   return {
     namespace: 'erogamescape', externalId: s.externalId, title, altTitles: aliases([['ja', title]]),
     mediaType: 'game', subtype: 'visual_novel',

@@ -71,6 +71,17 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
       ? meta('erogamescape', id, `https://erogamescape.dyndns.org/~ap2/ero/toukei_kaiseki/game.php?game=${id}`, { mediaTypeHint: 'game', subtypeHint: 'visual_novel', isAdultNamespace: true })
       : null;
   }],
+  [['koko.kyara.top'], (u, _h, path) => {
+    const id = /^\/game\.php$/i.test(path) ? u.searchParams.get('game') ?? '' : '';
+    return /^\d+$/.test(id)
+      ? meta('erogamescape', id, `https://erogamescape.dyndns.org/~ap2/ero/toukei_kaiseki/game.php?game=${id}`, {
+          mediaTypeHint: 'game',
+          subtypeHint: 'visual_novel',
+          isAdultNamespace: true,
+          isMirror: true,
+        })
+      : null;
+  }],
   rx(['2dfan.com', 'www.2dfan.com'], /^\/subjects\/(\d+)/,
     m => meta('2dfan', m[1], `https://2dfan.com/subjects/${m[1]}`, { mediaTypeHint: 'game', subtypeHint: 'visual_novel' })),
   rx(['dlsite.com', 'www.dlsite.com'], /\/product_id\/([a-z]{2}\d+)/i,

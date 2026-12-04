@@ -6,7 +6,7 @@ import { classifySourceUrl } from './extract-source-map.ts';
 import { extractTier1 } from './extract-tier1.ts';
 import { BOOK_TIER2_NAMESPACES, extractTier2Books } from './extract-tier2-books.ts';
 import { extractGenericHtmlOrRss, extractTier2Media, MEDIA_TIER2_NAMESPACES } from './extract-tier2-media.ts';
-import { decodeHtmlBytes, normalizeCoverUrl } from './html-utils.ts';
+import { decodeHtmlBytes, extractTitleTag, normalizeCoverUrl } from './html-utils.ts';
 import { detectChallengeBlock, isBlockedTitle, safeFetchBytes, SsrfError, validateExternalUrl } from './ssrf.ts';
 
 interface ExecutionContext {
@@ -16,6 +16,17 @@ interface ExecutionContext {
 const OK_CACHE_CONTROL = 'public, max-age=10800';
 const ERR_CACHE_CONTROL = 'public, max-age=300';
 const MAX_POST_BYTES = 4096;
+const EROGAMESCAPE_MIRROR_HOST = 'koko.kyara.top';
+const EROGAMESCAPE_OFFICIAL_TIMEOUT_MS = 3500;
+const EROGAMESCAPE_MIRROR_FALLBACK_TIMEOUT_MS = 5500;
+
+function isErogamescapeMirrorHost(rawUrl: string): boolean {
+  return URL.canParse(rawUrl) && new URL(rawUrl).hostname.toLowerCase().replace(/\.+$/, '') === EROGAMESCAPE_MIRROR_HOST;
+}
+
+function buildErogamescapeMirrorUrl(externalId: string): string {
+  return `https://${EROGAMESCAPE_MIRROR_HOST}/game.php?game=${encodeURIComponent(externalId)}`;
+}
 
 async function parseExtractInput(request: Request, url: URL): Promise<{ url: string; locale: Locale } | { error: string; status: number }> {
   if (request.method === 'GET') {
@@ -120,13 +131,43 @@ export async function handleExtractRequest(
 
   if (!candidate) {
     let fetched;
+    let usedMirror = false;
     const isQidian = initialSource.namespace === 'qidian' && /^\d+$/.test(initialSource.externalId);
-    const fetchTarget = isQidian ? `https://m.qidian.com/book/${initialSource.externalId}/` : validated.href;
+    const isErogamescape = initialSource.namespace === 'erogamescape' && /^\d+$/.test(initialSource.externalId);
     const fetchHeaders = isQidian
       ? { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' }
       : undefined;
     try {
-      fetched = await safeFetchBytes(fetchTarget, { timeoutMs: 7500, maxBytes: 1_536_000, maxRedirects: 4, headers: fetchHeaders });
+      if (isErogamescape && initialSource.isMirror) {
+        usedMirror = true;
+        fetched = await safeFetchBytes(buildErogamescapeMirrorUrl(initialSource.externalId), {
+          timeoutMs: 7500, maxBytes: 1_536_000, maxRedirects: 4,
+        });
+      } else if (isErogamescape) {
+        let shouldFallback = false;
+        try {
+          fetched = await safeFetchBytes(validated.href, {
+            timeoutMs: EROGAMESCAPE_OFFICIAL_TIMEOUT_MS, maxBytes: 1_536_000, maxRedirects: 4,
+          });
+          if (fetched.status >= 500) {
+            console.warn(`[catalog-edge] ErogameScape official returned HTTP ${fetched.status}, falling back to mirror`);
+            shouldFallback = true;
+          }
+        } catch (officialError) {
+          if (officialError instanceof SsrfError) throw officialError;
+          console.warn('[catalog-edge] ErogameScape official failed, falling back to mirror:', officialError instanceof Error ? officialError.message : String(officialError));
+          shouldFallback = true;
+        }
+        if (shouldFallback) {
+          usedMirror = true;
+          fetched = await safeFetchBytes(buildErogamescapeMirrorUrl(initialSource.externalId), {
+            timeoutMs: EROGAMESCAPE_MIRROR_FALLBACK_TIMEOUT_MS, maxBytes: 1_536_000, maxRedirects: 4,
+          });
+        }
+      } else {
+        const fetchTarget = isQidian ? `https://m.qidian.com/book/${initialSource.externalId}/` : validated.href;
+        fetched = await safeFetchBytes(fetchTarget, { timeoutMs: 7500, maxBytes: 1_536_000, maxRedirects: 4, headers: fetchHeaders });
+      }
     } catch (error) {
       if (error instanceof SsrfError) {
         const httpStatus = error.code === 'body_too_large' ? 413 : 400;
@@ -140,9 +181,17 @@ export async function handleExtractRequest(
       return Response.json(errRes, { headers });
     }
 
+    if (!fetched) {
+      const errRes: ExtractResponse = { ok: false, status: 'error', source, reason: 'upstream_fetch_failed', cached: false };
+      cacheResult(cache, ctx, cacheKey.href, errRes, ERR_CACHE_CONTROL);
+      return Response.json(errRes, { headers });
+    }
+
     fetchedStatus = fetched.status;
     fetchedHeaders = fetched.headers;
-    if (!isQidian && fetched.url !== validated.href) {
+    if (isErogamescape) {
+      source = usedMirror ? { ...initialSource, isMirror: true } : initialSource;
+    } else if (!isQidian && fetched.url !== validated.href) {
       const redirectedSource = classifySourceUrl(fetched.url);
       source = redirectedSource.verified || !initialSource.verified ? redirectedSource : initialSource;
     }
@@ -176,14 +225,22 @@ export async function handleExtractRequest(
       return Response.json(httpErrRes, { headers });
     }
 
+    const fetchedFromMirror = usedMirror || isErogamescapeMirrorHost(fetched.url);
+    if (fetchedFromMirror && !/erogamescape/i.test(extractTitleTag(html))) {
+      console.warn(`[catalog-edge] ErogameScape mirror verification failed for ${source.externalId}`);
+      const mirrorErrRes: ExtractResponse = { ok: false, status: 'error', source, reason: 'mirror_verification_failed', cached: false };
+      cacheResult(cache, ctx, cacheKey.href, mirrorErrRes, ERR_CACHE_CONTROL);
+      return Response.json(mirrorErrRes, { headers });
+    }
+
     if (BOOK_TIER2_NAMESPACES.has(source.namespace)) {
       candidate = await extractTier2Books(source, html, fetched.url);
       tier = 2;
     } else if (MEDIA_TIER2_NAMESPACES.has(source.namespace)) {
-      candidate = extractTier2Media(source, html, fetched.url);
+      candidate = extractTier2Media(fetchedFromMirror ? { ...source, isMirror: true } : source, html, fetched.url);
       tier = 2;
     }
-    if (!candidate) {
+    if (!candidate && source.namespace !== 'erogamescape') {
       candidate = extractGenericHtmlOrRss(html, fetched.url, fetched.headers.get('content-type') ?? '', source);
       tier = 3;
     }
