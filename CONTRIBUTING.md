@@ -1,13 +1,13 @@
 # Contributing to touched-page/catalog-edge
 
-For `touched-page/catalog-edge`, keep each PR to one change and include the checks you ran.
+For `touched-page/catalog-edge`, keep each pull request focused on one change and list the checks you ran.
 
-- Co-Creation Guide: [English](https://touched-page.github.io/guide/contributing) | [简体中文](https://touched-page.github.io/zh/guide/contributing)
-- Architecture & Open-Core Boundaries: [English](https://touched-page.github.io/guide/architecture) | [简体中文](https://touched-page.github.io/zh/guide/architecture)
-- Interactive Browser Tools: [Protocol Playground](https://touched-page.github.io/guide/protocol#interactive-protocol-playground) · [Rule Pack Validator](https://touched-page.github.io/guide/extension#interactive-rule-pack-validator)
+- Contributing Guide: [English](https://touched-page.github.io/guide/contributing) | [简体中文](https://touched-page.github.io/zh/guide/contributing)
+- Architecture & Licensing: [English](https://touched-page.github.io/guide/architecture) | [简体中文](https://touched-page.github.io/zh/guide/architecture)
+- Browser Tools: [Protocol Playground](https://touched-page.github.io/guide/protocol#interactive-protocol-playground) · [Rule Pack Validator](https://touched-page.github.io/guide/extension#interactive-rule-pack-validator)
 - Repository Docs: [English](https://touched-page.github.io/guide/architecture) | [简体中文](https://touched-page.github.io/zh/guide/architecture)
 
-## Local Verification Before Opening a PR
+## Local Checks Before Opening a PR
 
 ```bash
 npm ci
@@ -16,14 +16,14 @@ npm test
 npx wrangler deploy --dry-run
 ```
 
-## Core Guardrails
+## Guidelines
 
-1. **Two content concepts only**: Keep content strictly converged on **Reviews (`评价`)** and **Posts (`随笔`)**.
-2. **Privacy & NSFW text/media separation**: Never proxy or server-cache NSFW covers (`isNsfw: true` / `contentWarning: "nsfw"`), and never leak private records, archive items, mutes, or unconsented external bindings into public endpoints.
-3. **Zero SSRF on cross-node features**: External `touched.json` reads run client-side over CORS (or on-device with strict public-IP checks in Android).
-4. **Plain copy, zero emoji UI chrome**: Keep UI text factual and concise across locales; use monochrome linear SVG icons (`stroke="currentColor"`) instead of system color emojis.
-5. **Light & Dark parity**: Verify UI changes in both Dark mode and Light mode (including Light mode under an OS dark color scheme).
-6. **Focused PRs**: Keep each PR scoped to one clear bug fix, rule pack, or feature with matching unit tests.
+1. **Keep content simple**: Stick to **Reviews (`评价`)** and **Posts (`随笔`)** rather than adding extra overlapping feed types.
+2. **Protect privacy and mature media**: Never proxy or cache mature work covers on the server, and never expose private items, archived items, mutes, or opt-in links on public endpoints.
+3. **Keep external node fetches on the client**: External `touched.json` subscriptions load directly in the browser (or on-device with public-network address checks on Android).
+4. **Plain copy and monochrome icons**: Keep interface text factual and concise across languages; use simple linear SVG icons instead of color emojis.
+5. **Check both themes**: Verify visual changes in both Dark mode and Light mode.
+6. **Focused PRs**: Keep each pull request scoped to one clear fix, rule pack, or feature with matching tests.
 
 ## Reporting Security Issues
 

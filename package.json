@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "license": "AGPL-3.0-only",
-  "description": "84-site cross-medium metadata extractor & keyless catalog search on Cloudflare Workers for touched.page",
+  "description": "Cloudflare Worker that searches public catalogs and fetches work details from links for touched.page",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
