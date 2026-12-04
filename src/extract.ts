@@ -1,0 +1,221 @@
+import {
+  LOCALES, signCandidate, type Candidate, type Env, type ExtractResponse,
+  type ExtractSourceMeta, type Locale,
+} from './catalog.ts';
+import { classifySourceUrl } from './extract-source-map.ts';
+import { extractTier1 } from './extract-tier1.ts';
+import { BOOK_TIER2_NAMESPACES, extractTier2Books } from './extract-tier2-books.ts';
+import { extractGenericHtmlOrRss, extractTier2Media, MEDIA_TIER2_NAMESPACES } from './extract-tier2-media.ts';
+import { decodeHtmlBytes, normalizeCoverUrl } from './html-utils.ts';
+import { detectChallengeBlock, isBlockedTitle, safeFetchBytes, SsrfError, validateExternalUrl } from './ssrf.ts';
+
+interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+const OK_CACHE_CONTROL = 'public, max-age=10800';
+const ERR_CACHE_CONTROL = 'public, max-age=300';
+const MAX_POST_BYTES = 4096;
+
+async function parseExtractInput(request: Request, url: URL): Promise<{ url: string; locale: Locale } | { error: string; status: number }> {
+  if (request.method === 'GET') {
+    if (url.search.length > 4096) return { error: 'invalid_query', status: 400 };
+    const seen = new Set<string>();
+    for (const key of url.searchParams.keys()) {
+      if ((key !== 'url' && key !== 'locale') || seen.has(key)) return { error: 'invalid_query', status: 400 };
+      seen.add(key);
+    }
+    const rawUrl = url.searchParams.get('url') ?? '';
+    const locale = (url.searchParams.get('locale') ?? 'zh-CN') as Locale;
+    if (!LOCALES.includes(locale)) return { error: 'invalid_query', status: 400 };
+    return { url: rawUrl, locale };
+  }
+
+  if (url.search.length > 0) return { error: 'invalid_query', status: 400 };
+  const cl = Number(request.headers.get('content-length'));
+  if (Number.isFinite(cl) && cl > MAX_POST_BYTES) return { error: 'invalid_payload', status: 400 };
+
+  let rawBody = '';
+  try {
+    rawBody = await request.text();
+  } catch (error) {
+    console.warn('[catalog-edge] Extract request body read failed:', error instanceof Error ? error.message : String(error));
+    return { error: 'invalid_payload', status: 400 };
+  }
+  if (new TextEncoder().encode(rawBody).byteLength > MAX_POST_BYTES) return { error: 'invalid_payload', status: 400 };
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody) as unknown;
+  } catch (error) {
+    console.warn('[catalog-edge] Invalid JSON body on /v1/extract:', error instanceof Error ? error.message : String(error));
+    return { error: 'invalid_payload', status: 400 };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { error: 'invalid_payload', status: 400 };
+  const record = parsed as Record<string, unknown>;
+  const rawUrl = typeof record.url === 'string' ? record.url : '';
+  const locale = (typeof record.locale === 'string' ? record.locale : 'zh-CN') as Locale;
+  if (!LOCALES.includes(locale)) return { error: 'invalid_query', status: 400 };
+  return { url: rawUrl, locale };
+}
+
+function cacheResult(
+  cache: Cache | undefined, ctx: ExecutionContext, keyHref: string, payload: ExtractResponse, maxAgeHeader: string,
+): void {
+  if (!cache) return;
+  const entry = Response.json(payload, { headers: { 'Cache-Control': maxAgeHeader } });
+  ctx.waitUntil(cache.put(keyHref, entry).catch(err => {
+    console.warn('[catalog-edge] Extract cache write failed:', err instanceof Error ? err.message : String(err));
+  }));
+}
+
+export async function handleExtractRequest(
+  request: Request, env: Env, ctx: ExecutionContext, headers: Headers,
+): Promise<Response> {
+  const reqUrl = new URL(request.url);
+  const parsed = await parseExtractInput(request, reqUrl);
+  if ('error' in parsed) {
+    return Response.json({ ok: false, status: 'error', reason: parsed.error, cached: false } satisfies ExtractResponse, {
+      status: parsed.status, headers,
+    });
+  }
+
+  const validated = validateExternalUrl(parsed.url);
+  if (!validated) {
+    return Response.json({ ok: false, status: 'error', reason: 'invalid_url', cached: false } satisfies ExtractResponse, {
+      status: 400, headers,
+    });
+  }
+
+  const initialSource = classifySourceUrl(validated.href);
+  const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
+  const cacheKey = new URL('/__catalog-cache/v4/extract', reqUrl.origin);
+  cacheKey.search = new URLSearchParams({ url: initialSource.canonicalUrl, locale: parsed.locale }).toString();
+  const secret = env.CATALOG_EDGE_HMAC_SECRET?.trim();
+
+  if (cache) {
+    try {
+      const hit = await cache.match(cacheKey.href);
+      if (hit?.ok) {
+        const cachedPayload = await hit.json() as ExtractResponse;
+        if (cachedPayload.ok) {
+          const candidate = secret ? await signCandidate(cachedPayload.candidate, secret) : cachedPayload.candidate;
+          return Response.json({ ...cachedPayload, candidate, cached: true } satisfies ExtractResponse, { headers });
+        }
+        return Response.json({ ...cachedPayload, cached: true } satisfies ExtractResponse, { headers });
+      }
+    } catch (error) {
+      console.warn('[catalog-edge] Extract cache read failed:', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  let candidate: Candidate | null = await extractTier1(initialSource, validated.href, parsed.locale, env, AbortSignal.timeout(5000));
+  let tier: 1 | 2 | 3 = 1;
+  let source: ExtractSourceMeta = initialSource;
+  let fetchedStatus = 200;
+  let fetchedHeaders = new Headers();
+  let html = '';
+
+  if (candidate && isBlockedTitle(candidate.title)) candidate = null;
+
+  if (!candidate) {
+    let fetched;
+    const isQidian = initialSource.namespace === 'qidian' && /^\d+$/.test(initialSource.externalId);
+    const fetchTarget = isQidian ? `https://m.qidian.com/book/${initialSource.externalId}/` : validated.href;
+    const fetchHeaders = isQidian
+      ? { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' }
+      : undefined;
+    try {
+      fetched = await safeFetchBytes(fetchTarget, { timeoutMs: 7500, maxBytes: 1_536_000, maxRedirects: 4, headers: fetchHeaders });
+    } catch (error) {
+      if (error instanceof SsrfError) {
+        const httpStatus = error.code === 'body_too_large' ? 413 : 400;
+        return Response.json({ ok: false, status: 'error', source, reason: error.code, cached: false } satisfies ExtractResponse, {
+          status: httpStatus, headers,
+        });
+      }
+      console.warn('[catalog-edge] Extract fetch failed:', error instanceof Error ? error.message : String(error));
+      const errRes: ExtractResponse = { ok: false, status: 'error', source, reason: 'upstream_fetch_failed', cached: false };
+      cacheResult(cache, ctx, cacheKey.href, errRes, ERR_CACHE_CONTROL);
+      return Response.json(errRes, { headers });
+    }
+
+    fetchedStatus = fetched.status;
+    fetchedHeaders = fetched.headers;
+    if (!isQidian && fetched.url !== validated.href) {
+      const redirectedSource = classifySourceUrl(fetched.url);
+      source = redirectedSource.verified || !initialSource.verified ? redirectedSource : initialSource;
+    }
+
+    html = decodeHtmlBytes(fetched.bytes, fetched.headers.get('content-type') ?? '', source.defaultCharset);
+    const blockReason = detectChallengeBlock(fetched.status, fetched.headers, html);
+    if (blockReason) {
+      const snippetTitle = /<title[^>]*>([\s\S]{0,120}?)<\/title>/i.exec(html.slice(0, 16_384))?.[1]?.replace(/\s+/g, ' ').trim() ?? '';
+      console.warn(`[catalog-edge] Blocked ${source.namespace} (${fetched.status}, ${blockReason}): ${snippetTitle}`);
+      const blockedRes: ExtractResponse = { ok: false, status: 'challenge_blocked', source, reason: blockReason, cached: false };
+      cacheResult(cache, ctx, cacheKey.href, blockedRes, ERR_CACHE_CONTROL);
+      return Response.json(blockedRes, { headers });
+    }
+
+    if (fetched.status === 202 && html.trim().length < 4096) {
+      const wafRes: ExtractResponse = { ok: false, status: 'challenge_blocked', source, reason: 'http_202_challenge', cached: false };
+      cacheResult(cache, ctx, cacheKey.href, wafRes, ERR_CACHE_CONTROL);
+      return Response.json(wafRes, { headers });
+    }
+
+    if (fetched.status === 404 || fetched.status === 410) {
+      const nfRes: ExtractResponse = { ok: false, status: 'not_found', source, reason: `upstream_${fetched.status}`, cached: false };
+      cacheResult(cache, ctx, cacheKey.href, nfRes, ERR_CACHE_CONTROL);
+      return Response.json(nfRes, { headers });
+    }
+
+    if (fetched.status >= 400) {
+      const status = (fetched.status === 403 || fetched.status === 412 || fetched.status === 429 || fetched.status === 503) ? 'challenge_blocked' : 'error';
+      const httpErrRes: ExtractResponse = { ok: false, status, source, reason: `upstream_http_${fetched.status}`, cached: false };
+      cacheResult(cache, ctx, cacheKey.href, httpErrRes, ERR_CACHE_CONTROL);
+      return Response.json(httpErrRes, { headers });
+    }
+
+    if (BOOK_TIER2_NAMESPACES.has(source.namespace)) {
+      candidate = await extractTier2Books(source, html, fetched.url);
+      tier = 2;
+    } else if (MEDIA_TIER2_NAMESPACES.has(source.namespace)) {
+      candidate = extractTier2Media(source, html, fetched.url);
+      tier = 2;
+    }
+    if (!candidate) {
+      candidate = extractGenericHtmlOrRss(html, fetched.url, fetched.headers.get('content-type') ?? '', source);
+      tier = 3;
+    }
+  }
+
+  if (!candidate || !candidate.title.trim()) {
+    const emptyRes: ExtractResponse = { ok: false, status: 'error', source, reason: 'metadata_not_found', cached: false };
+    cacheResult(cache, ctx, cacheKey.href, emptyRes, ERR_CACHE_CONTROL);
+    return Response.json(emptyRes, { headers });
+  }
+
+  const finalBlock = isBlockedTitle(candidate.title, fetchedStatus)
+    ? 'blocked_title'
+    : detectChallengeBlock(fetchedStatus, fetchedHeaders, html, candidate.title);
+  if (finalBlock) {
+    const blockedRes: ExtractResponse = { ok: false, status: 'challenge_blocked', source, reason: finalBlock, cached: false };
+    cacheResult(cache, ctx, cacheKey.href, blockedRes, ERR_CACHE_CONTROL);
+    return Response.json(blockedRes, { headers });
+  }
+
+  if (candidate.namespace === 'podcast_rss') {
+    source = {
+      namespace: 'podcast_rss', externalId: candidate.externalId, url: candidate.canonicalUrl, canonicalUrl: candidate.canonicalUrl,
+      verified: false, mediaTypeHint: 'audio', subtypeHint: 'podcast',
+    };
+  }
+  if (source.isAdultNamespace) candidate.isNsfw = true;
+  if (candidate.coverUrl) candidate.coverUrl = normalizeCoverUrl(candidate.coverUrl);
+  if (candidate.coverFallbackUrl) candidate.coverFallbackUrl = normalizeCoverUrl(candidate.coverFallbackUrl);
+
+  const unsignedRes: ExtractResponse = { ok: true, status: 'ok', candidate, source, tier, cached: false };
+  cacheResult(cache, ctx, cacheKey.href, unsignedRes, OK_CACHE_CONTROL);
+  const signedCandidate = secret ? await signCandidate(candidate, secret) : candidate;
+  return Response.json({ ...unsignedRes, candidate: signedCandidate } satisfies ExtractResponse, { headers });
+}

@@ -1,0 +1,9 @@
+name = "touched-catalog-edge"
+main = "src/index.ts"
+compatibility_date = "2026-12-03"
+workers_dev = true
+preview_urls = false
+
+[vars]
+ALLOWED_ORIGINS = "https://touched.page"
+TOUCHED_AUTH_VERIFY_URL = "https://touched.page/api/catalog/token"

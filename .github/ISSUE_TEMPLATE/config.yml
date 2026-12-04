@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Official Documentation & Interactive Tools (EN / ZH)
+    url: https://touched-page.github.io/guide/architecture
+    about: Setup guides, Open-Core architecture, protocol playground, and rule validator.
+  - name: touched.page Live Site & Guidelines
+    url: https://touched.page/guidelines
+    about: Community guidelines, privacy policy, and abuse/security contact.
