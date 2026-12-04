@@ -5,6 +5,7 @@ import {
 } from './catalog.ts';
 import { decodeEntities } from './html-utils.ts';
 import { CJK_BOOK_PROVIDERS } from './providers-books-cjk.ts';
+import { searchDouban } from './providers-douban.ts';
 import { searchErogamescape } from './providers-erogamescape.ts';
 
 export type { KeylessProviderEntry };
@@ -302,5 +303,6 @@ export const KEYLESS_PROVIDER_REGISTRY: Record<KeylessProvider, KeylessProviderE
   applepodcasts: { media: 'audio', search: applepodcasts },
   musicbrainz: { media: 'audio', search: musicbrainz },
   erogamescape: { media: 'game', search: searchErogamescape },
+  douban: { mediaTypes: ['book', 'film', 'audio'], search: searchDouban },
   ...CJK_BOOK_PROVIDERS,
 };

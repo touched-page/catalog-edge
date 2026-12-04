@@ -111,14 +111,15 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
   rx(['ypshuo.com', 'www.ypshuo.com'], /^\/book\/(\d+)/,
     m => meta('ypshuo', m[1], `https://www.ypshuo.com/book/${m[1]}`, { mediaTypeHint: 'book', subtypeHint: 'web_novel' })),
   [['book.douban.com', 'movie.douban.com', 'music.douban.com', 'www.douban.com', 'douban.com', 'm.douban.com'], (_u, host, path) => {
-    const gm = /^\/game\/(\d+)/.exec(path);
+    const gm = /^\/game\/(\d+)(?:\/|$)/i.exec(path);
     if (gm) return meta('douban', gm[1], `https://www.douban.com/game/${gm[1]}/`, { mediaTypeHint: 'game' });
-    const mob = /^\/(book|movie|music)\/subject\/(\d+)/.exec(path);
+    const mob = /^\/(book|movie|music)\/subject\/(\d+)(?:\/|$)/i.exec(path);
     if (mob) {
-      const mediaTypeHint = mob[1] === 'movie' ? 'film' : mob[1] === 'music' ? 'audio' : 'book';
-      return meta('douban', mob[2], `https://${mob[1]}.douban.com/subject/${mob[2]}/`, { mediaTypeHint });
+      const kind = mob[1].toLowerCase();
+      const mediaTypeHint = kind === 'movie' ? 'film' : kind === 'music' ? 'audio' : 'book';
+      return meta('douban', mob[2], `https://${kind}.douban.com/subject/${mob[2]}/`, { mediaTypeHint });
     }
-    const sub = /^\/subject\/(\d+)/.exec(path);
+    const sub = /^\/subject\/(\d+)(?:\/|$)/i.exec(path);
     if (!sub) return null;
     const prefix = host.startsWith('book.') || host.startsWith('movie.') || host.startsWith('music.') ? host.split('.')[0] : 'www';
     const mediaTypeHint = prefix === 'movie' ? 'film' : prefix === 'music' ? 'audio' : prefix === 'book' ? 'book' : undefined;

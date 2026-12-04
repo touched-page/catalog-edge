@@ -480,3 +480,51 @@ test('real-world regressions: qidian mobile SSR, numeric hostnames, giant RSS pr
   assert.equal(giant.candidate.namespace, 'podcast_rss');
   assert.equal(giant.candidate.title, 'Big Show');
 });
+
+test('apex douban.com/(book|movie|music)/subject/<id> canonicalizes and extracts identically to subdomain URLs', async t => {
+  const { call, calls } = setup(t, (url) => {
+    if (url.hostname === 'book.douban.com' && url.pathname === '/subject/6082808/') {
+      return new Response('<html><head><title>百年孤独 (豆瓣)</title><meta property="og:image" content="https://img9.doubanio.com/view/subject/l/public/s6384944.jpg"></head><body><h1><span>百年孤独</span></h1></body></html>');
+    }
+    if (url.hostname === 'movie.douban.com' && url.pathname === '/subject/1291557/') {
+      return new Response('<html><head><title>花样年华 (豆瓣)</title><meta property="og:image" content="https://img9.doubanio.com/view/photo/s_ratio_poster/public/p1910908765.jpg"></head><body><h1><span>花样年华</span></h1></body></html>');
+    }
+    if (url.hostname === 'music.douban.com' && url.pathname === '/subject/1401853/') {
+      return new Response('<html><head><title>七里香 (豆瓣)</title><meta property="og:image" content="https://img1.doubanio.com/view/subject/l/public/s3750422.jpg"></head><body><h1><span>七里香</span></h1></body></html>');
+    }
+    throw new Error('unexpected douban fetch: ' + url.href);
+  });
+
+  const book = await (await call('/v1/extract?url=' + encodeURIComponent('https://douban.com/book/subject/6082808/'))).json();
+  assert.equal(book.ok, true);
+  assert.equal(book.source.namespace, 'douban');
+  assert.equal(book.source.externalId, '6082808');
+  assert.equal(book.source.canonicalUrl, 'https://book.douban.com/subject/6082808/');
+  assert.equal(book.candidate.mediaType, 'book');
+  assert.equal(book.candidate.title, '百年孤独');
+
+  const movie = await (await call('/v1/extract?url=' + encodeURIComponent('https://douban.com/movie/subject/1291557/'))).json();
+  assert.equal(movie.ok, true);
+  assert.equal(movie.source.namespace, 'douban');
+  assert.equal(movie.source.externalId, '1291557');
+  assert.equal(movie.source.canonicalUrl, 'https://movie.douban.com/subject/1291557/');
+  assert.equal(movie.candidate.mediaType, 'film');
+  assert.equal(movie.candidate.title, '花样年华');
+
+  const music = await (await call('/v1/extract?url=' + encodeURIComponent('https://douban.com/music/subject/1401853/'))).json();
+  assert.equal(music.ok, true);
+  assert.equal(music.source.namespace, 'douban');
+  assert.equal(music.source.externalId, '1401853');
+  assert.equal(music.source.canonicalUrl, 'https://music.douban.com/subject/1401853/');
+  assert.equal(music.candidate.mediaType, 'audio');
+  assert.equal(music.candidate.title, '七里香');
+
+  assert.deepEqual(
+    calls.map(c => c.url.href),
+    [
+      'https://book.douban.com/subject/6082808/',
+      'https://movie.douban.com/subject/1291557/',
+      'https://music.douban.com/subject/1401853/',
+    ],
+  );
+});

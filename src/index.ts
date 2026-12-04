@@ -32,12 +32,13 @@ const ROUTES: ReadonlyMap<string, Route> = new Map([
   ['/v1/novelpia/search', 'novelpia'],
   ['/v1/bookwalker/search', 'bookwalker'],
   ['/v1/erogamescape/search', 'erogamescape'],
+  ['/v1/douban/search', 'douban'],
   ['/v1/keyless/search', 'keyless'],
   ['/v1/extract', 'extract'],
 ]);
 
 const NON_CJK_KEYLESS_PROVIDERS: readonly KeylessProvider[] = [
-  'ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist',
+  'douban', 'ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist',
   'imdb', 'mal', 'gog', 'applepodcasts', 'musicbrainz',
 ];
 
@@ -95,15 +96,23 @@ function parseQuery(url: URL, route: SearchRoute): Query | undefined {
   if (url.search.length > 4096) return;
   const params = url.searchParams;
   const isBundled = route === 'fallback' || route === 'keyless';
-  const allowed = new Set(['q', 'media', 'locale', 'limit', ...(isBundled ? ['providers', 'provider'] : [])]);
+  const allowed = new Set([
+    'q', 'media', 'locale', 'limit',
+    ...(route === 'douban' ? ['type', 'category'] : []),
+    ...(route === 'keyless' ? ['category'] : []),
+    ...(isBundled ? ['providers', 'provider'] : []),
+  ]);
   const encountered = new Set<string>();
   for (const key of params.keys()) {
     if (!allowed.has(key) || encountered.has(key)) return;
     encountered.add(key);
   }
+  const mediaParamKeys = ['media', 'type', 'category'].filter(k => params.has(k));
+  if (mediaParamKeys.length > 1) return;
   const query = (params.get('q') ?? '').trim().replace(/\s+/gu, ' ');
   if (!query || Array.from(query).length > 120 || /[\u0000-\u001f\u007f]/u.test(query)) return;
-  const media = (params.get('media') ?? 'all') as Media;
+  const rawMedia = (mediaParamKeys.length ? params.get(mediaParamKeys[0]) : null) ?? 'all';
+  const media = (rawMedia === 'movie' || rawMedia === 'screen' ? 'film' : rawMedia === 'music' ? 'audio' : rawMedia) as Media;
   const locale = (params.get('locale') ?? 'zh-CN') as Locale;
   if (!MEDIA.includes(media) || !LOCALES.includes(locale)) return;
   const rawLimit = params.get('limit');
@@ -135,7 +144,7 @@ function providerEnabled(provider: Provider, env: Env): boolean {
 
 async function fetchCandidates(origin: string, provider: Provider, query: Query, env: Env, ctx: ExecutionContext) {
   // Dedicated versioned key uses only normalized public fields; never clone incoming headers.
-  const key = new URL('/__catalog-cache/v4/' + provider, origin);
+  const key = new URL('/__catalog-cache/v5/' + provider, origin);
   key.search = new URLSearchParams({ q: query.query, locale: query.locale, media: query.media }).toString();
   const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
   if (cache) {

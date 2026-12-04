@@ -176,7 +176,7 @@ test('/v1/erogamescape/search ranks by dataCount, emits canonical URLs, filters 
     'game', 'visual_novel', 'Leaf', 2010, true,
   ])).digest('base64url'));
 
-  const cachedKey = BASE + '/__catalog-cache/v4/erogamescape?q=WHITE+ALBUM2&locale=zh-CN&media=all';
+  const cachedKey = BASE + '/__catalog-cache/v5/erogamescape?q=WHITE+ALBUM2&locale=zh-CN&media=all';
   assert.equal(cache.has(cachedKey), true);
   now += 605_000;
   const hit = await (await call('/v1/erogamescape/search?q=WHITE+ALBUM2', { env })).json();
@@ -209,6 +209,7 @@ test('/v1/keyless/search includes erogamescape for game/all Latin/Kana/Kanji que
     if (url.hostname === 'series.naver.com') return new Response('');
     if (url.hostname === 'novelpia.com') return Response.json({ status: 200, list: [] });
     if (url.hostname === 'bookwalker.jp') return new Response('');
+    if (url.hostname.endsWith('.douban.com')) return Response.json([]);
     throw new Error('unexpected host: ' + url.hostname);
   });
 

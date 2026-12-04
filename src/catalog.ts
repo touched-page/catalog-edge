@@ -14,7 +14,7 @@ export const KEYLESS_PROVIDERS = [
   'ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist',
   'imdb', 'mal', 'gog', 'applepodcasts', 'musicbrainz',
   'weread', 'qidian', 'naverseries', 'novelpia', 'bookwalker',
-  'erogamescape',
+  'erogamescape', 'douban',
 ] as const;
 
 export type Locale = (typeof LOCALES)[number];

@@ -163,7 +163,12 @@ export async function handleExtractRequest(
           });
         }
       } else {
-        const fetchTarget = isQidian ? `https://m.qidian.com/book/${initialSource.externalId}/` : validated.href;
+        const isDoubanCanonical = initialSource.namespace === 'douban' && initialSource.canonicalUrl !== validated.href;
+        const fetchTarget = isQidian
+          ? `https://m.qidian.com/book/${initialSource.externalId}/`
+          : isDoubanCanonical
+            ? initialSource.canonicalUrl
+            : validated.href;
         fetched = await safeFetchBytes(fetchTarget, { timeoutMs: 7500, maxBytes: 1_536_000, maxRedirects: 4, headers: fetchHeaders });
       }
     } catch (error) {

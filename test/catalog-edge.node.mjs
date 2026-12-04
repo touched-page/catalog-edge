@@ -86,7 +86,7 @@ test('stores unsigned 24h metadata, freshly signs cache hits, and never caches o
   const a = (await first.json()).candidates[0];
   assert.equal(first.headers.get('cache-control'), 'private, no-store');
   assert.deepEqual([...cache].map(([key, res]) => [key, res.headers.get('cache-control')]), [
-    [BASE + '/__catalog-cache/v4/steam?q=Game&locale=zh-CN&media=all', 'public, max-age=86400'],
+    [BASE + '/__catalog-cache/v5/steam?q=Game&locale=zh-CN&media=all', 'public, max-age=86400'],
   ]);
   const cachedResponse = [...cache.values()][0];
   assert.equal(cachedResponse.headers.get('access-control-allow-origin'), null);

@@ -235,9 +235,9 @@ test('/v1/keyless/search filters by media, signs cached hits freshly, and valida
   const firstSig = gameRes.candidates[0].catalogSig;
   assert.ok(firstSig);
 
-  const cachedGame = cache.get(BASE + '/__catalog-cache/v4/gog?q=hades&locale=zh-CN&media=game');
+  const cachedGame = cache.get(BASE + '/__catalog-cache/v5/gog?q=hades&locale=zh-CN&media=game');
   assert.equal((await cachedGame.clone().json())[0].catalogSig, undefined);
-  assert.equal(cache.has(BASE + '/__catalog-cache/v4/erogamescape?q=hades&locale=zh-CN&media=game'), true);
+  assert.equal(cache.has(BASE + '/__catalog-cache/v5/erogamescape?q=hades&locale=zh-CN&media=game'), true);
 
   now += 610_000;
   const hitRes = await (await call('/v1/keyless/search?q=hades&media=game', { env })).json();
@@ -503,21 +503,22 @@ test('/v1/keyless/search selects CJK/KR/JP book providers by query script when p
       case 'series.naver.com': return new Response('');
       case 'novelpia.com': return Response.json({ status: 200, list: [] });
       case 'bookwalker.jp': return new Response('');
+      case 'book.douban.com': return Response.json([]);
       default: throw new Error('unexpected host: ' + url.hostname);
     }
   });
 
   const han = await (await call('/v1/keyless/search?q=' + encodeURIComponent('诡秘之主') + '&media=book')).json();
-  assert.deepEqual(han.providersUsed, ['ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist', 'mal', 'weread', 'qidian']);
+  assert.deepEqual(han.providersUsed, ['douban', 'ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist', 'mal', 'weread', 'qidian']);
 
   const ko = await (await call('/v1/keyless/search?q=' + encodeURIComponent('화산귀환') + '&media=book')).json();
-  assert.deepEqual(ko.providersUsed, ['ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist', 'mal', 'naverseries', 'novelpia']);
+  assert.deepEqual(ko.providersUsed, ['douban', 'ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist', 'mal', 'naverseries', 'novelpia']);
 
   const kana = await (await call('/v1/keyless/search?q=' + encodeURIComponent('フリーレン') + '&media=book')).json();
-  assert.deepEqual(kana.providersUsed, ['ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist', 'mal', 'bookwalker']);
+  assert.deepEqual(kana.providersUsed, ['douban', 'ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist', 'mal', 'bookwalker']);
 
   const en = await (await call('/v1/keyless/search?q=dune&media=book')).json();
-  assert.deepEqual(en.providersUsed, ['ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist', 'mal']);
+  assert.deepEqual(en.providersUsed, ['douban', 'ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist', 'mal']);
 
   const explicit = await (await call('/v1/keyless/search?q=dune&media=book&providers=weread,novelpia')).json();
   assert.deepEqual(explicit.providersUsed, ['weread', 'novelpia']);
