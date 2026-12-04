@@ -1,4 +1,4 @@
-import { aliases, asRecord, creator, inferLocale, text, year, type Candidate } from './catalog.ts';
+import { aliases, asRecord, creator, inferLocale, stripOuterBookQuotes, text, year, type Candidate } from './catalog.ts';
 import { validateExternalUrl } from './ssrf.ts';
 
 const CHARSET_ALIASES: Record<string, string> = {
@@ -261,5 +261,5 @@ export function jsonLdImage(val: unknown, baseUrl?: string): string | undefined 
 export function cleanTitle(raw: string, suffixes: readonly RegExp[]): string {
   let title = raw.replace(/\s+/g, ' ').trim();
   for (const re of suffixes) title = title.replace(re, '').trim();
-  return text(title);
+  return stripOuterBookQuotes(text(title));
 }

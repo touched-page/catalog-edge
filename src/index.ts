@@ -1,6 +1,6 @@
 import { verifyCatalogEdgeAuth } from './auth.ts';
 import {
-  FALLBACK_PROVIDERS, KEYLESS_PROVIDERS, LOCALES, MEDIA, RESULTS_PER_PROVIDER, signCandidates,
+  FALLBACK_PROVIDERS, KEYLESS_PROVIDERS, LOCALES, MEDIA, normalizeCandidateTitles, RESULTS_PER_PROVIDER, signCandidates,
   type Candidate, type Env, type KeylessProvider, type Locale, type Media, type Provider, type ProviderInput,
 } from './catalog.ts';
 import { handleExtractRequest } from './extract.ts';
@@ -150,14 +150,17 @@ async function fetchCandidates(origin: string, provider: Provider, query: Query,
   if (cache) {
     try {
       const hit = await cache.match(key.href);
-      if (hit?.ok) return { candidates: await hit.json() as Candidate[], cached: true };
+      if (hit?.ok) {
+        const cachedCandidates = (await hit.json() as Candidate[]).map(normalizeCandidateTitles);
+        return { candidates: cachedCandidates, cached: true };
+      }
     } catch (error) {
       console.warn('[catalog-edge] Cache read failed:', error instanceof Error ? error.message : String(error));
     }
   }
   const candidates = (await getProviderEntry(provider).search({
     query: query.query, media: query.media, locale: query.locale, env, signal: AbortSignal.timeout(7500),
-  })).slice(0, RESULTS_PER_PROVIDER);
+  })).slice(0, RESULTS_PER_PROVIDER).map(normalizeCandidateTitles);
   if (cache) {
     const entry = Response.json(candidates, { headers: { 'Cache-Control': CACHE_CONTROL } });
     ctx.waitUntil(cache.put(key.href, entry).catch(err => {

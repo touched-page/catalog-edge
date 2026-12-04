@@ -1,6 +1,6 @@
 import {
   aliases, asRecord, cover, creator, id, jsonPost, localeOf, providerJson, records,
-  searchUrl, text, year,
+  searchUrl, stripOuterBookQuotes, text, year,
   type Candidate, type Env, type ExtractSourceMeta, type Locale,
 } from './catalog.ts';
 import { decodeEntities, decodeHtmlBytes, normalizeCoverUrl } from './html-utils.ts';
@@ -33,7 +33,7 @@ async function t1Steam(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal
   const entry = asRecord(data[s.externalId]);
   if (entry.success !== true) return null;
   const d = asRecord(entry.data);
-  const title = text(d.name);
+  const title = stripOuterBookQuotes(text(d.name));
   if (!title) return null;
   const descIds = Array.isArray(asRecord(d.content_descriptors).ids) ? (asRecord(d.content_descriptors).ids as unknown[]) : [];
   return {

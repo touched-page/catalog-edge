@@ -5,7 +5,7 @@ import {
   matchMirrorSourceUrl,
 } from './shared/mirror-sources.ts';
 import {
-  CATALOG_EXTRACTOR_VERSION, LOCALES, signCandidate, type Candidate, type Env, type ExtractResponse,
+  CATALOG_EXTRACTOR_VERSION, LOCALES, normalizeCandidateTitles, signCandidate, type Candidate, type Env, type ExtractResponse,
   type ExtractSourceMeta, type Locale,
 } from './catalog.ts';
 import { classifySourceUrl } from './extract-source-map.ts';
@@ -107,7 +107,8 @@ export async function handleExtractRequest(
       if (hit?.ok) {
         const cachedPayload = await hit.json() as ExtractResponse;
         if (cachedPayload.ok) {
-          const candidate = secret ? await signCandidate(cachedPayload.candidate, secret) : cachedPayload.candidate;
+          const cleanCached = normalizeCandidateTitles(cachedPayload.candidate);
+          const candidate = secret ? await signCandidate(cleanCached, secret) : cleanCached;
           return Response.json({ ...cachedPayload, candidate, cached: true } satisfies ExtractResponse, { headers });
         }
         return Response.json({ ...cachedPayload, cached: true } satisfies ExtractResponse, { headers });
@@ -276,6 +277,7 @@ export async function handleExtractRequest(
       verified: false, mediaTypeHint: 'audio', subtypeHint: 'podcast',
     };
   }
+  candidate = normalizeCandidateTitles(candidate);
   if (source.isAdultNamespace) candidate.isNsfw = true;
   if (candidate.coverUrl) candidate.coverUrl = normalizeCoverUrl(candidate.coverUrl);
   if (candidate.coverFallbackUrl) candidate.coverFallbackUrl = normalizeCoverUrl(candidate.coverFallbackUrl);

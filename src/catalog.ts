@@ -157,15 +157,51 @@ export function inferLocale(title: string): Locale {
   return 'en';
 }
 
+const OUTER_BOOK_QUOTES_RE = /^(?:《([^《》]+)》|『([^『』]+)』)$/;
+
+/** Strips accidental matching outer CJK book quotes (`《...》` / `『...』`) around a single title. */
+export function stripOuterBookQuotes(raw?: string | null): string {
+  let current = (raw ?? '').trim();
+  for (let pass = 0; pass < 3; pass += 1) {
+    const match = OUTER_BOOK_QUOTES_RE.exec(current);
+    if (!match) break;
+    const inner = (match[1] ?? match[2] ?? '').trim();
+    if (!inner) break;
+    current = inner;
+  }
+  return current;
+}
+
 export function aliases(entries: Array<[Locale | undefined, string]>) {
   const out: Record<string, string[]> = {};
-  for (const [locale, title] of entries) {
+  for (const [locale, rawTitle] of entries) {
+    const title = stripOuterBookQuotes(rawTitle);
     if (!title || /https?:\/\//i.test(title)) continue;
     const key = locale ?? inferLocale(title);
     const list = out[key] ??= [];
     if (list.length < 8 && !list.some(item => item.toLowerCase() === title.toLowerCase())) list.push(title);
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+export function normalizeCandidateTitles<T extends Candidate>(candidate: T): T {
+  const cleanTitle = stripOuterBookQuotes(candidate.title) || candidate.title.trim();
+  if (!candidate.altTitles) {
+    return cleanTitle === candidate.title ? candidate : { ...candidate, title: cleanTitle };
+  }
+  const entries: Array<[Locale | undefined, string]> = [];
+  for (const [loc, list] of Object.entries(candidate.altTitles)) {
+    const normalizedLoc = localeOf(loc);
+    for (const item of list) {
+      const cleaned = stripOuterBookQuotes(item);
+      if (cleaned) entries.push([normalizedLoc, cleaned]);
+    }
+  }
+  const cleanAlt = aliases(entries);
+  const next = { ...candidate, title: cleanTitle };
+  if (cleanAlt) next.altTitles = cleanAlt;
+  else delete next.altTitles;
+  return next;
 }
 
 export function cover(value: unknown, hosts: string[]): string | undefined {

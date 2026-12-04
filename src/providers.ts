@@ -1,6 +1,6 @@
 import {
   aliases, asRecord, cover, creator, id, jsonPost, localeOf, providerJson, records,
-  RESULTS_PER_PROVIDER, rows, searchUrl, text, year,
+  RESULTS_PER_PROVIDER, rows, searchUrl, stripOuterBookQuotes, text, year,
   type Candidate, type FALLBACK_PROVIDERS, type Locale, type ProviderInput,
 } from './catalog.ts';
 
@@ -21,7 +21,7 @@ async function steam({ query, locale, signal }: ProviderInput): Promise<Candidat
   // Steam's empty response may only include total: 0.
   const items = data.total === 0 && data.items === undefined ? [] : rows(data.items);
   return items.flatMap(item => {
-    const externalId = id(item.id), title = text(item.name);
+    const externalId = id(item.id), title = stripOuterBookQuotes(text(item.name));
     if (!externalId || !title) return [];
     return [{
       namespace: 'steam', externalId, title, altTitles: aliases([[locale, title]]), mediaType: 'game',
