@@ -151,7 +151,7 @@ test('challenge_blocked detection never emits WAF/Cloudflare/login-wall titles a
     assert.equal(body.status, 'challenge_blocked');
     assert.equal(body.candidate, undefined);
   }
-  const cacheEntry = cache.get(BASE + '/__catalog-cache/v4/extract?url=' + encodeURIComponent('https://blocked.example/cf-moment') + '&locale=zh-CN');
+  const cacheEntry = cache.get(BASE + '/__catalog-cache/v5/extract?url=' + encodeURIComponent('https://blocked.example/cf-moment') + '&locale=zh-CN');
   assert.equal(cacheEntry.headers.get('cache-control'), 'public, max-age=300');
 
   const hit = await (await call('/v1/extract?url=' + encodeURIComponent('https://blocked.example/cf-moment'))).json();
@@ -278,6 +278,7 @@ test('site extractors (erogamescape, 2dfan, fanqie, novelpia, ao3, kakuyomu, ndl
   assert.equal(egs.candidate.creator, 'Makura');
   assert.equal(egs.candidate.releaseYear, 2015);
   assert.equal(egs.candidate.isNsfw, true);
+  assert.equal(egs.candidate.extractorVersion, 2);
 
   const df1 = await (await call('/v1/extract?url=' + encodeURIComponent('https://2dfan.com/subjects/101'))).json();
   assert.equal(df1.candidate.isNsfw, true);
@@ -376,11 +377,13 @@ test('Tier 1 (ranobedb, syosetsu/novel18, mangaupdates base36), Tier 3 RSS/JSON-
   assert.equal(gen.tier, 3);
   assert.equal(gen.candidate.namespace, 'web');
   assert.equal(gen.source.verified, false);
+  assert.equal(gen.candidate.extractorVersion, 2);
   const firstSig = gen.candidate.catalogSig;
 
-  const cachedEntry = cache.get(BASE + '/__catalog-cache/v4/extract?url=' + encodeURIComponent('https://blog.example/work/1') + '&locale=zh-CN');
+  const cachedEntry = cache.get(BASE + '/__catalog-cache/v5/extract?url=' + encodeURIComponent('https://blog.example/work/1') + '&locale=zh-CN');
   assert.equal(cachedEntry.headers.get('cache-control'), 'public, max-age=10800');
   assert.equal((await cachedEntry.clone().json()).candidate.catalogSig, undefined);
+  assert.equal((await cachedEntry.clone().json()).candidate.extractorVersion, 2);
 
   now += 610_000;
   const hit = await (await call('/v1/extract', {
@@ -388,6 +391,7 @@ test('Tier 1 (ranobedb, syosetsu/novel18, mangaupdates base36), Tier 3 RSS/JSON-
     body: JSON.stringify({ url: 'https://blog.example/work/1' }),
   })).json();
   assert.equal(hit.cached, true);
+  assert.equal(hit.candidate.extractorVersion, 2);
   assert.notEqual(hit.candidate.catalogSig, firstSig);
   const expiry = Math.floor(now / 1000) + 600;
   assert.equal(hit.candidate.catalogSig, expiry + '.' + createHmac('sha256', secret).update(JSON.stringify([

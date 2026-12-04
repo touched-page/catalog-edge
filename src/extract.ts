@@ -5,7 +5,7 @@ import {
   matchMirrorSourceUrl,
 } from './shared/mirror-sources.ts';
 import {
-  LOCALES, signCandidate, type Candidate, type Env, type ExtractResponse,
+  CATALOG_EXTRACTOR_VERSION, LOCALES, signCandidate, type Candidate, type Env, type ExtractResponse,
   type ExtractSourceMeta, type Locale,
 } from './catalog.ts';
 import { classifySourceUrl } from './extract-source-map.ts';
@@ -97,7 +97,7 @@ export async function handleExtractRequest(
 
   const initialSource = classifySourceUrl(validated.href);
   const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
-  const cacheKey = new URL('/__catalog-cache/v4/extract', reqUrl.origin);
+  const cacheKey = new URL('/__catalog-cache/v5/extract', reqUrl.origin);
   cacheKey.search = new URLSearchParams({ url: initialSource.canonicalUrl, locale: parsed.locale }).toString();
   const secret = env.CATALOG_EDGE_HMAC_SECRET?.trim();
 
@@ -274,6 +274,7 @@ export async function handleExtractRequest(
   if (source.isAdultNamespace) candidate.isNsfw = true;
   if (candidate.coverUrl) candidate.coverUrl = normalizeCoverUrl(candidate.coverUrl);
   if (candidate.coverFallbackUrl) candidate.coverFallbackUrl = normalizeCoverUrl(candidate.coverFallbackUrl);
+  candidate.extractorVersion = CATALOG_EXTRACTOR_VERSION;
 
   const unsignedRes: ExtractResponse = { ok: true, status: 'ok', candidate, source, tier, cached: false };
   cacheResult(cache, ctx, cacheKey.href, unsignedRes, OK_CACHE_CONTROL);

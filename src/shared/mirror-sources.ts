@@ -16,6 +16,7 @@ export interface MirrorSourceRule {
   readonly requiredTitlePattern: RegExp;
   readonly matchUrl: (url: URL, host: string, path: string) => MirrorUrlMatchFields | null;
   readonly buildMirrorFetchUrl?: (externalId: string) => string | null;
+  readonly buildMirrorSearchUrl?: (query: string) => string | null;
 }
 
 export interface MatchedMirrorSource {
@@ -64,6 +65,17 @@ export const MIRROR_SOURCE_RULES: readonly MirrorSourceRule[] = Object.freeze([
       const id = externalId.trim();
       if (!/^\d+$/.test(id)) return null;
       return `https://koko.kyara.top/game.php?game=${id}`;
+    },
+    buildMirrorSearchUrl(query: string): string | null {
+      const q = query.trim();
+      if (!q) return null;
+      const params = new URLSearchParams({
+        mode: 'normal',
+        category: 'game',
+        word_category: 'name',
+        word: q,
+      });
+      return `https://koko.kyara.top/kensaku.php?${params.toString()}`;
     },
   },
 ]);
@@ -155,6 +167,18 @@ export function findMirrorFallbackForSource(namespace: string, externalId: strin
       mirrorFetchUrl: matched.mirrorFetchUrl,
       requiredTitlePattern: matched.requiredTitlePattern,
     };
+  }
+  return null;
+}
+
+export function findMirrorSearchUrlForNamespace(namespace: string, query: string): string | null {
+  const ns = namespace.trim().toLowerCase();
+  const q = query.trim();
+  if (!ns || !q) return null;
+  for (const rule of MIRROR_SOURCE_RULES) {
+    if (rule.namespace.toLowerCase() !== ns) continue;
+    const searchUrl = rule.buildMirrorSearchUrl?.(q);
+    if (searchUrl) return searchUrl;
   }
   return null;
 }

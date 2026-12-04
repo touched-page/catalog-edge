@@ -4,6 +4,7 @@ import {
   type Candidate, type Env, type KeylessProvider, type Locale, type Media, type Provider, type ProviderInput,
 } from './catalog.ts';
 import { handleExtractRequest } from './extract.ts';
+import { shouldQueryErogamescape } from './providers-erogamescape.ts';
 import { KEYLESS_PROVIDER_REGISTRY, type KeylessProviderEntry } from './providers-keyless.ts';
 import { PROVIDERS } from './providers.ts';
 
@@ -30,6 +31,7 @@ const ROUTES: ReadonlyMap<string, Route> = new Map([
   ['/v1/naverseries/search', 'naverseries'],
   ['/v1/novelpia/search', 'novelpia'],
   ['/v1/bookwalker/search', 'bookwalker'],
+  ['/v1/erogamescape/search', 'erogamescape'],
   ['/v1/keyless/search', 'keyless'],
   ['/v1/extract', 'extract'],
 ]);
@@ -43,12 +45,12 @@ function defaultKeylessProviders(query: string): readonly KeylessProvider[] {
   const hasHangul = /\p{Script=Hangul}/u.test(query);
   const hasHan = /\p{Script=Han}/u.test(query);
   const hasKana = /[\u3040-\u30ff\uff66-\uff9f]/u.test(query);
-  if (!hasHangul && !hasHan && !hasKana) return NON_CJK_KEYLESS_PROVIDERS;
   const extra: KeylessProvider[] = [];
   if (hasHan) extra.push('weread', 'qidian');
   if (hasHangul) extra.push('naverseries', 'novelpia');
   if (hasKana) extra.push('bookwalker');
-  return [...NON_CJK_KEYLESS_PROVIDERS, ...extra];
+  if (shouldQueryErogamescape(query)) extra.push('erogamescape');
+  return extra.length ? [...NON_CJK_KEYLESS_PROVIDERS, ...extra] : NON_CJK_KEYLESS_PROVIDERS;
 }
 
 const CACHE_CONTROL = 'public, max-age=86400';
@@ -133,7 +135,7 @@ function providerEnabled(provider: Provider, env: Env): boolean {
 
 async function fetchCandidates(origin: string, provider: Provider, query: Query, env: Env, ctx: ExecutionContext) {
   // Dedicated versioned key uses only normalized public fields; never clone incoming headers.
-  const key = new URL('/__catalog-cache/v3/' + provider, origin);
+  const key = new URL('/__catalog-cache/v4/' + provider, origin);
   key.search = new URLSearchParams({ q: query.query, locale: query.locale, media: query.media }).toString();
   const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
   if (cache) {

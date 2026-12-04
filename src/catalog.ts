@@ -1,8 +1,11 @@
 import {
   canonicalizeCatalogCandidatePayload,
+  CATALOG_EXTRACTOR_VERSION,
   CATALOG_SIG_TTL_SECONDS,
   encodeBase64Url,
 } from './shared/catalog-protocol.ts';
+
+export { CATALOG_EXTRACTOR_VERSION };
 
 export const LOCALES = ['zh-CN', 'zh-TW', 'ja', 'ko', 'en'] as const;
 export const MEDIA = ['all', 'game', 'film', 'book', 'audio'] as const;
@@ -11,6 +14,7 @@ export const KEYLESS_PROVIDERS = [
   'ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist',
   'imdb', 'mal', 'gog', 'applepodcasts', 'musicbrainz',
   'weread', 'qidian', 'naverseries', 'novelpia', 'bookwalker',
+  'erogamescape',
 ] as const;
 
 export type Locale = (typeof LOCALES)[number];
@@ -50,6 +54,7 @@ export interface Candidate {
   coverFallbackUrl?: string;
   canonicalUrl: string;
   isNsfw: boolean;
+  extractorVersion?: number;
 }
 
 export interface SignedCandidate extends Candidate {

@@ -24,7 +24,7 @@ export const MEDIA_TIER2_NAMESPACES = new Set([
 ]);
 
 const MEDIA_SUFFIXES: Record<string, RegExp[]> = {
-  erogamescape: [/\s*-\s*ErogameScape.*$/i, /\s*-\s*エロゲー批評空間.*$/],
+  erogamescape: [/\s*(?:-\s*)?ErogameScape.*$/i, /\s*-\s*エロゲー批評空間.*$/],
   '2dfan': [/\s*-\s*2DFan.*$/i, /\s*\|\s*2DFan.*$/i],
   getchu: [/\s*-\s*Getchu\.com.*$/i, /\s*（[^）]*Getchu[^）]*）.*$/i],
   fanza: [/\s*-\s*FANZA.*$/i, /\s*-\s*DMM.*$/i],
@@ -85,7 +85,8 @@ function extractErogamescape(html: string, s: ExtractSourceMeta, meta: Map<strin
   if (isMirror && !requiredTitlePattern.test(extractTitleTag(html))) return null;
 
   const rawTitle = firstHtmlText(html, [
-    /<div\b[^>]*id=["']game_title["'][^>]*>([\s\S]*?)<\/div>/i,
+    /<(?:div|h1|h2)\b[^>]*id=["']game_title["'][^>]*>([\s\S]*?)<\/(?:div|h1|h2)>/i,
+    /<(?:div|h1)\b[^>]*id=["']soft-title["'][^>]*>\s*<span\b[^>]*>([\s\S]*?)<\/span>/i,
     /<(?:div|h1)\b[^>]*id=["']soft-title["'][^>]*>([\s\S]*?)<\/(?:div|h1)>/i,
     /<h1\b[^>]*>([\s\S]*?)<\/h1>/i,
   ]) || meta.get('og:title') || extractTitleTag(html);

@@ -211,6 +211,11 @@ test('/v1/keyless/search filters by media, signs cached hits freshly, and valida
     if (url.hostname === 'catalog.gog.com') {
       return Response.json({ products: [{ slug: 'hades', title: 'Hades', developers: ['Supergiant'], releaseDate: '2020-09-17' }] });
     }
+    if (url.hostname === 'koko.kyara.top') {
+      return new Response('<html><head><title>検索結果 - ErogameScape</title></head><body><div id="result">該当するゲームがありませんでした</div></body></html>', {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    }
     if (url.hostname === 'itunes.apple.com') {
       return Response.json({ results: [{ collectionId: 55, collectionName: 'Podcast X', artistName: 'Host', releaseDate: '2024-01-01' }] });
     }
@@ -225,13 +230,14 @@ test('/v1/keyless/search filters by media, signs cached hits freshly, and valida
   assert.equal((await call('/v1/gog/search?q=x', { method: 'POST' })).status, 405);
 
   const gameRes = await (await call('/v1/keyless/search?q=hades&media=game', { env })).json();
-  assert.deepEqual(gameRes.providersUsed, ['gog']);
+  assert.deepEqual(gameRes.providersUsed, ['gog', 'erogamescape']);
   assert.equal(gameRes.candidates[0].namespace, 'gog');
   const firstSig = gameRes.candidates[0].catalogSig;
   assert.ok(firstSig);
 
-  const cachedGame = cache.get(BASE + '/__catalog-cache/v3/gog?q=hades&locale=zh-CN&media=game');
+  const cachedGame = cache.get(BASE + '/__catalog-cache/v4/gog?q=hades&locale=zh-CN&media=game');
   assert.equal((await cachedGame.clone().json())[0].catalogSig, undefined);
+  assert.equal(cache.has(BASE + '/__catalog-cache/v4/erogamescape?q=hades&locale=zh-CN&media=game'), true);
 
   now += 610_000;
   const hitRes = await (await call('/v1/keyless/search?q=hades&media=game', { env })).json();
@@ -246,7 +252,7 @@ test('/v1/keyless/search filters by media, signs cached hits freshly, and valida
   const audioRes = await (await call('/v1/keyless/search?q=pod&media=audio&providers=applepodcasts,musicbrainz,gog')).json();
   assert.deepEqual(audioRes.providersUsed, ['applepodcasts', 'musicbrainz']);
   assert.deepEqual(audioRes.candidates.map(c => c.namespace), ['applepodcasts', 'musicbrainz']);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 test('GOG skips CJK-only queries with zero upstream calls and filters irrelevant Latin matches', async t => {

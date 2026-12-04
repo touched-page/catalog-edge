@@ -222,3 +222,24 @@ test('shared declarative mirror registry handles trailing-dot hosts, rejects cre
   assert.equal(meta.canonicalUrl, CANONICAL_13255);
   assert.equal(meta.isMirror, true);
 });
+
+test('extractErogamescape parses real <h2 id="game_title"> cleanly without leaking (brand) (date) from #soft-title', () => {
+  const realShapeHtml = `<!doctype html><html><head><title>
+    WHITE ALBUM2 ～closing chapter～    ErogameScape -エロゲー批評空間-
+  </title></head><body>
+    <h2 id="game_title" class="bottom-margin">
+      <a href="https://leaf.aquaplus.jp/product/wa2cc/">WHITE ALBUM2 ～closing chapter～</a>
+    </h2>
+    <div id="soft-title">
+      <span class="bold">WHITE ALBUM2 ～closing chapter～</span> (<a href="brand.php?brand=316">Leaf</a>) (<a href="toukei_hatubaibi_month.php?year=2011#2011-12-22">2011-12-22</a>)
+    </div>
+    <table><tr id="brand"><th>ブランド</th><td><a href="brand.php?brand=316">Leaf</a></td></tr>
+    <tr id="sellday"><th>発売日</th><td><a href="sellday.php?sellday=2011-12-22">2011-12-22</a></td></tr></table>
+  </body></html>`;
+  const meta = classifySourceUrl('https://koko.kyara.top/game.php?game=13255');
+  const candidate = extractTier2Media(meta, realShapeHtml, 'https://koko.kyara.top/game.php?game=13255');
+  assert.equal(candidate?.title, 'WHITE ALBUM2 ～closing chapter～');
+  assert.equal(candidate?.creator, 'Leaf');
+  assert.equal(candidate?.releaseYear, 2011);
+  assert.equal(candidate?.subtype, 'visual_novel');
+});

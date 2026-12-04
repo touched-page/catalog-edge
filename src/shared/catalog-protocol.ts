@@ -11,6 +11,7 @@ export const CATALOG_AUTH_SIG_B64_LEN = 43;
 export const CATALOG_SIG_TTL_SECONDS = 600;
 export const CATALOG_SIG_TTL_SEC = CATALOG_SIG_TTL_SECONDS;
 export const CATALOG_SIG_TTL_MS = CATALOG_SIG_TTL_SECONDS * 1000;
+export const CATALOG_EXTRACTOR_VERSION = 2 as const;
 
 export const CATALOG_B64URL_RE = /^[A-Za-z0-9_-]+$/;
 
