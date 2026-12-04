@@ -1,4 +1,9 @@
 import {
+  findMirrorFallbackForSource,
+  findMirrorRuleByHost,
+  matchMirrorSourceUrl,
+} from './shared/mirror-sources.ts';
+import {
   aliases, asRecord, inferLocale, text, year,
   type Candidate, type ExtractSourceMeta,
 } from './catalog.ts';
@@ -73,9 +78,11 @@ function isPreferredErogamescapeCoverHost(urlStr: string): boolean {
 }
 
 function extractErogamescape(html: string, s: ExtractSourceMeta, meta: Map<string, string>, baseUrl: string): Candidate | null {
-  const isMirror = Boolean(s.isMirror)
-    || (URL.canParse(baseUrl) && new URL(baseUrl).hostname.toLowerCase().replace(/\.+$/, '') === 'koko.kyara.top');
-  if (isMirror && !/erogamescape/i.test(extractTitleTag(html))) return null;
+  const mirrorMatch = matchMirrorSourceUrl(baseUrl);
+  const mirrorRule = mirrorMatch ?? findMirrorRuleByHost(baseUrl) ?? (s.isMirror ? findMirrorFallbackForSource(s.namespace, s.externalId) : null);
+  const isMirror = Boolean(s.isMirror || mirrorMatch || mirrorRule);
+  const requiredTitlePattern = mirrorRule?.requiredTitlePattern ?? /ErogameScape/i;
+  if (isMirror && !requiredTitlePattern.test(extractTitleTag(html))) return null;
 
   const rawTitle = firstHtmlText(html, [
     /<div\b[^>]*id=["']game_title["'][^>]*>([\s\S]*?)<\/div>/i,

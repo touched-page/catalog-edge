@@ -1,4 +1,10 @@
 import {
+  findMirrorFallbackForSource,
+  findMirrorRuleByHost,
+  isKnownMirrorHost,
+  matchMirrorSourceUrl,
+} from './shared/mirror-sources.ts';
+import {
   LOCALES, signCandidate, type Candidate, type Env, type ExtractResponse,
   type ExtractSourceMeta, type Locale,
 } from './catalog.ts';
@@ -16,17 +22,8 @@ interface ExecutionContext {
 const OK_CACHE_CONTROL = 'public, max-age=10800';
 const ERR_CACHE_CONTROL = 'public, max-age=300';
 const MAX_POST_BYTES = 4096;
-const EROGAMESCAPE_MIRROR_HOST = 'koko.kyara.top';
 const EROGAMESCAPE_OFFICIAL_TIMEOUT_MS = 3500;
 const EROGAMESCAPE_MIRROR_FALLBACK_TIMEOUT_MS = 5500;
-
-function isErogamescapeMirrorHost(rawUrl: string): boolean {
-  return URL.canParse(rawUrl) && new URL(rawUrl).hostname.toLowerCase().replace(/\.+$/, '') === EROGAMESCAPE_MIRROR_HOST;
-}
-
-function buildErogamescapeMirrorUrl(externalId: string): string {
-  return `https://${EROGAMESCAPE_MIRROR_HOST}/game.php?game=${encodeURIComponent(externalId)}`;
-}
 
 async function parseExtractInput(request: Request, url: URL): Promise<{ url: string; locale: Locale } | { error: string; status: number }> {
   if (request.method === 'GET') {
@@ -133,34 +130,35 @@ export async function handleExtractRequest(
     let fetched;
     let usedMirror = false;
     const isQidian = initialSource.namespace === 'qidian' && /^\d+$/.test(initialSource.externalId);
-    const isErogamescape = initialSource.namespace === 'erogamescape' && /^\d+$/.test(initialSource.externalId);
+    const mirrorSource = matchMirrorSourceUrl(validated.href);
+    const mirrorFallback = findMirrorFallbackForSource(initialSource.namespace, initialSource.externalId);
     const fetchHeaders = isQidian
       ? { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' }
       : undefined;
     try {
-      if (isErogamescape && initialSource.isMirror) {
+      if (initialSource.isMirror && mirrorSource) {
         usedMirror = true;
-        fetched = await safeFetchBytes(buildErogamescapeMirrorUrl(initialSource.externalId), {
+        fetched = await safeFetchBytes(mirrorSource.mirrorFetchUrl, {
           timeoutMs: 7500, maxBytes: 1_536_000, maxRedirects: 4,
         });
-      } else if (isErogamescape) {
+      } else if (mirrorFallback) {
         let shouldFallback = false;
         try {
           fetched = await safeFetchBytes(validated.href, {
             timeoutMs: EROGAMESCAPE_OFFICIAL_TIMEOUT_MS, maxBytes: 1_536_000, maxRedirects: 4,
           });
           if (fetched.status >= 500) {
-            console.warn(`[catalog-edge] ErogameScape official returned HTTP ${fetched.status}, falling back to mirror`);
+            console.warn(`[catalog-edge] Official ${initialSource.namespace} returned HTTP ${fetched.status}, falling back to mirror ${mirrorFallback.mirrorHost}`);
             shouldFallback = true;
           }
         } catch (officialError) {
           if (officialError instanceof SsrfError) throw officialError;
-          console.warn('[catalog-edge] ErogameScape official failed, falling back to mirror:', officialError instanceof Error ? officialError.message : String(officialError));
+          console.warn(`[catalog-edge] Official ${initialSource.namespace} failed, falling back to mirror ${mirrorFallback.mirrorHost}:`, officialError instanceof Error ? officialError.message : String(officialError));
           shouldFallback = true;
         }
         if (shouldFallback) {
           usedMirror = true;
-          fetched = await safeFetchBytes(buildErogamescapeMirrorUrl(initialSource.externalId), {
+          fetched = await safeFetchBytes(mirrorFallback.mirrorFetchUrl, {
             timeoutMs: EROGAMESCAPE_MIRROR_FALLBACK_TIMEOUT_MS, maxBytes: 1_536_000, maxRedirects: 4,
           });
         }
@@ -189,7 +187,7 @@ export async function handleExtractRequest(
 
     fetchedStatus = fetched.status;
     fetchedHeaders = fetched.headers;
-    if (isErogamescape) {
+    if (mirrorSource || mirrorFallback) {
       source = usedMirror ? { ...initialSource, isMirror: true } : initialSource;
     } else if (!isQidian && fetched.url !== validated.href) {
       const redirectedSource = classifySourceUrl(fetched.url);
@@ -225,9 +223,15 @@ export async function handleExtractRequest(
       return Response.json(httpErrRes, { headers });
     }
 
-    const fetchedFromMirror = usedMirror || isErogamescapeMirrorHost(fetched.url);
-    if (fetchedFromMirror && !/erogamescape/i.test(extractTitleTag(html))) {
-      console.warn(`[catalog-edge] ErogameScape mirror verification failed for ${source.externalId}`);
+    const fetchedMirrorMatch = matchMirrorSourceUrl(fetched.url);
+    const fetchedFromMirror = usedMirror || Boolean(fetchedMirrorMatch) || isKnownMirrorHost(fetched.url);
+    const requiredMirrorPattern =
+      mirrorSource?.requiredTitlePattern
+      ?? fetchedMirrorMatch?.requiredTitlePattern
+      ?? mirrorFallback?.requiredTitlePattern
+      ?? findMirrorRuleByHost(fetched.url)?.requiredTitlePattern;
+    if (fetchedFromMirror && requiredMirrorPattern && !requiredMirrorPattern.test(extractTitleTag(html))) {
+      console.warn(`[catalog-edge] Mirror verification failed for ${source.namespace}:${source.externalId}`);
       const mirrorErrRes: ExtractResponse = { ok: false, status: 'error', source, reason: 'mirror_verification_failed', cached: false };
       cacheResult(cache, ctx, cacheKey.href, mirrorErrRes, ERR_CACHE_CONTROL);
       return Response.json(mirrorErrRes, { headers });
@@ -240,7 +244,7 @@ export async function handleExtractRequest(
       candidate = extractTier2Media(fetchedFromMirror ? { ...source, isMirror: true } : source, html, fetched.url);
       tier = 2;
     }
-    if (!candidate && source.namespace !== 'erogamescape') {
+    if (!candidate && !fetchedFromMirror && source.namespace !== 'erogamescape') {
       candidate = extractGenericHtmlOrRss(html, fetched.url, fetched.headers.get('content-type') ?? '', source);
       tier = 3;
     }

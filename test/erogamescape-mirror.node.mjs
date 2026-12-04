@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import worker from '../src/index.ts';
 import { classifySourceUrl } from '../src/extract-source-map.ts';
 import { extractTier2Media } from '../src/extract-tier2-media.ts';
+import { findMirrorFallbackForSource, isKnownMirrorHost, matchMirrorSourceUrl } from '../src/shared/mirror-sources.ts';
 
 const BASE = 'https://edge.example';
 const SITE = 'https://touched.page';
@@ -206,4 +207,18 @@ test('anti-hijack mirror guard rejects mirror HTML missing ErogameScape in <titl
 
   const meta = classifySourceUrl('https://koko.kyara.top/game.php?game=13255');
   assert.equal(extractTier2Media(meta, hijackedHtml, 'https://koko.kyara.top/game.php?game=13255'), null);
+});
+
+test('shared declarative mirror registry handles trailing-dot hosts, rejects credentials, and supplies fallback', () => {
+  assert.equal(isKnownMirrorHost('koko.kyara.top.'), true);
+  assert.equal(isKnownMirrorHost('https://user:pass@koko.kyara.top/game.php?game=13255'), false);
+  const matched = matchMirrorSourceUrl('https://koko.kyara.top./game.php?game=13255');
+  assert.equal(matched?.canonicalUrl, CANONICAL_13255);
+  assert.equal(matched?.namespace, 'erogamescape');
+  assert.equal(matched?.externalId, '13255');
+  assert.equal(findMirrorFallbackForSource('erogamescape', '13255')?.mirrorFetchUrl, 'https://koko.kyara.top/game.php?game=13255');
+
+  const meta = classifySourceUrl('https://koko.kyara.top./game.php?game=13255');
+  assert.equal(meta.canonicalUrl, CANONICAL_13255);
+  assert.equal(meta.isMirror, true);
 });

@@ -1,4 +1,5 @@
 import { isAdultSourceNamespace, isAdultSourceUrl } from './shared/media-policy.ts';
+import { matchMirrorSourceUrl } from './shared/mirror-sources.ts';
 import type { ExtractSourceMeta } from './catalog.ts';
 
 type Classifier = (u: URL, host: string, path: string) => ExtractSourceMeta | null;
@@ -69,17 +70,6 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
     const id = /game\.php$/i.test(path) ? u.searchParams.get('game') ?? '' : '';
     return /^\d+$/.test(id)
       ? meta('erogamescape', id, `https://erogamescape.dyndns.org/~ap2/ero/toukei_kaiseki/game.php?game=${id}`, { mediaTypeHint: 'game', subtypeHint: 'visual_novel', isAdultNamespace: true })
-      : null;
-  }],
-  [['koko.kyara.top'], (u, _h, path) => {
-    const id = /^\/game\.php$/i.test(path) ? u.searchParams.get('game') ?? '' : '';
-    return /^\d+$/.test(id)
-      ? meta('erogamescape', id, `https://erogamescape.dyndns.org/~ap2/ero/toukei_kaiseki/game.php?game=${id}`, {
-          mediaTypeHint: 'game',
-          subtypeHint: 'visual_novel',
-          isAdultNamespace: true,
-          isMirror: true,
-        })
       : null;
   }],
   rx(['2dfan.com', 'www.2dfan.com'], /^\/subjects\/(\d+)/,
@@ -263,6 +253,15 @@ for (const [hosts, fn] of EXACT_RULES) {
 }
 
 export function classifySourceUrl(rawUrl: string): ExtractSourceMeta {
+  const mirrorMatch = matchMirrorSourceUrl(rawUrl);
+  if (mirrorMatch) {
+    return meta(mirrorMatch.namespace, mirrorMatch.externalId, mirrorMatch.canonicalUrl, {
+      ...(mirrorMatch.mediaTypeHint ? { mediaTypeHint: mirrorMatch.mediaTypeHint } : {}),
+      ...(mirrorMatch.subtypeHint ? { subtypeHint: mirrorMatch.subtypeHint } : {}),
+      ...(mirrorMatch.isAdultNamespace !== undefined ? { isAdultNamespace: mirrorMatch.isAdultNamespace } : {}),
+      isMirror: true,
+    });
+  }
   const u = new URL(rawUrl);
   const host = u.hostname.toLowerCase().replace(/\.+$/, '');
   const path = u.pathname || '/';
