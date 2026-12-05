@@ -20,7 +20,7 @@ English | [简体中文](./README.zh-CN.md) | [Self-Hosting Guide](https://touch
 
 ## What It Does
 
-- **Prefill works from links**: Paste a URL from dozens of game, film, book, anime, music, and podcast sites (such as Steam, Bangumi, TMDB, IMDb, Goodreads, Open Library, Qidian, BookWalker, and Podcast RSS) to extract title, creator, year, and cover URL.
+- **Prefill works from links**: Paste a URL from dozens of game, film, book, anime, music, and podcast sites (such as NeoDB, Steam, Bangumi, TMDB, IMDb, Goodreads, Open Library, Qidian, BookWalker, and Podcast RSS) to extract title, creator, year, and cover URL.
 - **Search across catalogs**: Query public catalogs from one search box inside `/works/search` without needing extra browser extensions.
 - **Metadata only**: Returns structured JSON metadata only—never archives raw pages, never proxies cover images, and stops cleanly when a site asks for login or verification.
 - **Lightweight deployment**: Runs on Cloudflare Workers with zero runtime npm dependencies and supports one-click deployment.

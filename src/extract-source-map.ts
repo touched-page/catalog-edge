@@ -267,6 +267,22 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
   }],
   rx(['moegirl.org.cn', 'zh.moegirl.org.cn', 'mzh.moegirl.org.cn', 'moegirl.org', 'zh.moegirl.org'], /^\/([^?#]+)/,
     m => meta('moegirl', m[1].slice(0, 180), `https://zh.moegirl.org.cn/${m[1]}`)),
+  rx(['neodb.social', 'www.neodb.social'],
+    /^\/((?:book|movie|game|album|podcast|tv\/season|tv|performance\/production|performance)\/[A-Za-z0-9_-]{8,64})(?:\/|$)/i,
+    m => {
+      const parts = m[1].split('/');
+      const uuid = parts.pop()!;
+      const prefix = parts.map(seg => seg.toLowerCase()).join('/');
+      const extId = `${prefix}/${uuid}`;
+      const hint = prefix === 'book' ? { mediaTypeHint: 'book' as const }
+        : prefix === 'movie' ? { mediaTypeHint: 'film' as const, subtypeHint: 'movie' }
+          : prefix.startsWith('tv') ? { mediaTypeHint: 'film' as const, subtypeHint: 'tv' }
+            : prefix === 'game' ? { mediaTypeHint: 'game' as const }
+              : prefix === 'album' ? { mediaTypeHint: 'audio' as const, subtypeHint: 'album' }
+                : prefix === 'podcast' ? { mediaTypeHint: 'audio' as const, subtypeHint: 'podcast' }
+                  : { mediaTypeHint: 'film' as const, subtypeHint: 'performance' };
+      return meta('neodb', extId, `https://neodb.social/${extId}`, hint);
+    }),
 ];
 
 const BY_HOST = new Map<string, Classifier[]>();

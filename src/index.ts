@@ -15,6 +15,7 @@ const ROUTES: ReadonlyMap<string, Route> = new Map([
   ['/v1/steam/search', 'steam'],
   ['/v1/tmdb/search', 'tmdb'],
   ['/v1/igdb/search', 'igdb'],
+  ['/v1/neodb/search', 'neodb'],
   ['/v1/fallback/search', 'fallback'],
   ['/v1/ranobedb/search', 'ranobedb'],
   ['/v1/syosetsu/search', 'syosetsu'],

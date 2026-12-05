@@ -9,7 +9,7 @@ export { CATALOG_EXTRACTOR_VERSION };
 
 export const LOCALES = ['zh-CN', 'zh-TW', 'ja', 'ko', 'en'] as const;
 export const MEDIA = ['all', 'game', 'film', 'book', 'audio'] as const;
-export const FALLBACK_PROVIDERS = ['bangumi', 'vndb', 'itunes', 'googlebooks'] as const;
+export const FALLBACK_PROVIDERS = ['bangumi', 'vndb', 'itunes', 'googlebooks', 'neodb'] as const;
 export const KEYLESS_PROVIDERS = [
   'ranobedb', 'syosetsu', 'openlibrary', 'mangaupdates', 'anilist',
   'imdb', 'mal', 'gog', 'applepodcasts', 'musicbrainz',
@@ -56,6 +56,7 @@ export interface Candidate {
   canonicalUrl: string;
   isNsfw: boolean;
   extractorVersion?: number;
+  relatedSourceKeys?: string[];
 }
 
 export interface SignedCandidate extends Candidate {
