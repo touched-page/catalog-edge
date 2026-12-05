@@ -20,10 +20,10 @@ interface ExecutionContext {
 }
 
 const OK_CACHE_CONTROL = 'public, max-age=10800';
-const ERR_CACHE_CONTROL = 'public, max-age=300';
 const MAX_POST_BYTES = 4096;
 const EROGAMESCAPE_OFFICIAL_TIMEOUT_MS = 3500;
 const EROGAMESCAPE_MIRROR_FALLBACK_TIMEOUT_MS = 5500;
+const NO_TIER3_FALLBACK_NAMESPACES = new Set(['erogamescape', 'amazon', 'bnf', 'sfacg']);
 
 async function parseExtractInput(request: Request, url: URL): Promise<{ url: string; locale: Locale } | { error: string; status: number }> {
   if (request.method === 'GET') {
@@ -97,7 +97,7 @@ export async function handleExtractRequest(
 
   const initialSource = classifySourceUrl(validated.href);
   const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
-  const cacheKey = new URL('/__catalog-cache/v5/extract', reqUrl.origin);
+  const cacheKey = new URL('/__catalog-cache/v6/extract', reqUrl.origin);
   cacheKey.search = new URLSearchParams({ url: initialSource.canonicalUrl, locale: parsed.locale }).toString();
   const secret = env.CATALOG_EDGE_HMAC_SECRET?.trim();
 
@@ -111,7 +111,6 @@ export async function handleExtractRequest(
           const candidate = secret ? await signCandidate(cleanCached, secret) : cleanCached;
           return Response.json({ ...cachedPayload, candidate, cached: true } satisfies ExtractResponse, { headers });
         }
-        return Response.json({ ...cachedPayload, cached: true } satisfies ExtractResponse, { headers });
       }
     } catch (error) {
       console.warn('[catalog-edge] Extract cache read failed:', error instanceof Error ? error.message : String(error));
@@ -181,13 +180,11 @@ export async function handleExtractRequest(
       }
       console.warn('[catalog-edge] Extract fetch failed:', error instanceof Error ? error.message : String(error));
       const errRes: ExtractResponse = { ok: false, status: 'error', source, reason: 'upstream_fetch_failed', cached: false };
-      cacheResult(cache, ctx, cacheKey.href, errRes, ERR_CACHE_CONTROL);
       return Response.json(errRes, { headers });
     }
 
     if (!fetched) {
       const errRes: ExtractResponse = { ok: false, status: 'error', source, reason: 'upstream_fetch_failed', cached: false };
-      cacheResult(cache, ctx, cacheKey.href, errRes, ERR_CACHE_CONTROL);
       return Response.json(errRes, { headers });
     }
 
@@ -201,31 +198,32 @@ export async function handleExtractRequest(
     }
 
     html = decodeHtmlBytes(fetched.bytes, fetched.headers.get('content-type') ?? '', source.defaultCharset);
-    const blockReason = detectChallengeBlock(fetched.status, fetched.headers, html);
-    if (blockReason) {
-      const snippetTitle = /<title[^>]*>([\s\S]{0,120}?)<\/title>/i.exec(html.slice(0, 16_384))?.[1]?.replace(/\s+/g, ' ').trim() ?? '';
-      console.warn(`[catalog-edge] Blocked ${source.namespace} (${fetched.status}, ${blockReason}): ${snippetTitle}`);
-      const blockedRes: ExtractResponse = { ok: false, status: 'challenge_blocked', source, reason: blockReason, cached: false };
-      cacheResult(cache, ctx, cacheKey.href, blockedRes, ERR_CACHE_CONTROL);
+    if (fetched.headers.get('cf-mitigated')?.toLowerCase() === 'challenge') {
+      const blockedRes: ExtractResponse = { ok: false, status: 'challenge_blocked', source, reason: 'cf_mitigated', cached: false };
       return Response.json(blockedRes, { headers });
     }
 
     if (fetched.status === 202 && html.trim().length < 4096) {
       const wafRes: ExtractResponse = { ok: false, status: 'challenge_blocked', source, reason: 'http_202_challenge', cached: false };
-      cacheResult(cache, ctx, cacheKey.href, wafRes, ERR_CACHE_CONTROL);
       return Response.json(wafRes, { headers });
     }
 
     if (fetched.status === 404 || fetched.status === 410) {
       const nfRes: ExtractResponse = { ok: false, status: 'not_found', source, reason: `upstream_${fetched.status}`, cached: false };
-      cacheResult(cache, ctx, cacheKey.href, nfRes, ERR_CACHE_CONTROL);
       return Response.json(nfRes, { headers });
+    }
+
+    const blockReason = detectChallengeBlock(fetched.status, fetched.headers, html);
+    if (blockReason) {
+      const snippetTitle = /<title[^>]*>([\s\S]{0,120}?)<\/title>/i.exec(html.slice(0, 16_384))?.[1]?.replace(/\s+/g, ' ').trim() ?? '';
+      console.warn(`[catalog-edge] Blocked ${source.namespace} (${fetched.status}, ${blockReason}): ${snippetTitle}`);
+      const blockedRes: ExtractResponse = { ok: false, status: 'challenge_blocked', source, reason: blockReason, cached: false };
+      return Response.json(blockedRes, { headers });
     }
 
     if (fetched.status >= 400) {
       const status = (fetched.status === 403 || fetched.status === 412 || fetched.status === 429 || fetched.status === 503) ? 'challenge_blocked' : 'error';
       const httpErrRes: ExtractResponse = { ok: false, status, source, reason: `upstream_http_${fetched.status}`, cached: false };
-      cacheResult(cache, ctx, cacheKey.href, httpErrRes, ERR_CACHE_CONTROL);
       return Response.json(httpErrRes, { headers });
     }
 
@@ -239,7 +237,6 @@ export async function handleExtractRequest(
     if (fetchedFromMirror && requiredMirrorPattern && !requiredMirrorPattern.test(extractTitleTag(html))) {
       console.warn(`[catalog-edge] Mirror verification failed for ${source.namespace}:${source.externalId}`);
       const mirrorErrRes: ExtractResponse = { ok: false, status: 'error', source, reason: 'mirror_verification_failed', cached: false };
-      cacheResult(cache, ctx, cacheKey.href, mirrorErrRes, ERR_CACHE_CONTROL);
       return Response.json(mirrorErrRes, { headers });
     }
 
@@ -250,15 +247,25 @@ export async function handleExtractRequest(
       candidate = extractTier2Media(fetchedFromMirror ? { ...source, isMirror: true } : source, html, fetched.url);
       tier = 2;
     }
-    if (!candidate && !fetchedFromMirror && source.namespace !== 'erogamescape') {
+    if (!candidate && !fetchedFromMirror && !NO_TIER3_FALLBACK_NAMESPACES.has(source.namespace)) {
       candidate = extractGenericHtmlOrRss(html, fetched.url, fetched.headers.get('content-type') ?? '', source);
       tier = 3;
+    }
+    if (!candidate && source.namespace === 'amazon') {
+      const amzRes: ExtractResponse = { ok: false, status: 'challenge_blocked', source, reason: 'amazon_shell_page', cached: false };
+      return Response.json(amzRes, { headers });
+    }
+    if (!candidate && source.namespace === 'bnf') {
+      const isBnfErrPage = /\/error\d+\.do(?:$|[?#])/i.test(fetched.url) || /<h1\b[^>]*>\s*ERREUR\s*\d+/i.test(html);
+      const bnfRes: ExtractResponse = isBnfErrPage
+        ? { ok: false, status: 'not_found', source, reason: 'bnf_error_page', cached: false }
+        : { ok: false, status: 'challenge_blocked', source, reason: 'bnf_shell_page', cached: false };
+      return Response.json(bnfRes, { headers });
     }
   }
 
   if (!candidate || !candidate.title.trim()) {
     const emptyRes: ExtractResponse = { ok: false, status: 'error', source, reason: 'metadata_not_found', cached: false };
-    cacheResult(cache, ctx, cacheKey.href, emptyRes, ERR_CACHE_CONTROL);
     return Response.json(emptyRes, { headers });
   }
 
@@ -267,7 +274,6 @@ export async function handleExtractRequest(
     : detectChallengeBlock(fetchedStatus, fetchedHeaders, html, candidate.title);
   if (finalBlock) {
     const blockedRes: ExtractResponse = { ok: false, status: 'challenge_blocked', source, reason: finalBlock, cached: false };
-    cacheResult(cache, ctx, cacheKey.href, blockedRes, ERR_CACHE_CONTROL);
     return Response.json(blockedRes, { headers });
   }
 

@@ -103,7 +103,7 @@ test('/v1/steam/search strips outer 《...》 and 『...』, signs clean title, 
   assert.equal(body.candidates[0].catalogSig, expectedSig);
 
   // Legacy stale cached search entry still carrying 《...》 is normalized before signing
-  const staleKey = BASE + '/__catalog-cache/v5/steam?q=legacy&locale=zh-CN&media=all';
+  const staleKey = BASE + '/__catalog-cache/v6/steam?q=legacy&locale=zh-CN&media=all';
   cache.set(
     staleKey,
     Response.json([

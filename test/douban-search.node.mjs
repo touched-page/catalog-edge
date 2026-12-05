@@ -40,7 +40,7 @@ function setup(t, upstream) {
   return { call, calls, cache };
 }
 
-test('/v1/douban/search handles book, film, audio, and all with canonical URLs, HD covers, HMAC sig, and v5 caching', async t => {
+test('/v1/douban/search handles book, film, audio, and all with canonical URLs, HD covers, HMAC sig, and v6 caching', async t => {
   const secret = 'douban-search-hmac-secret';
   const env = { CATALOG_EDGE_HMAC_SECRET: secret };
   let now = 1_920_000_000_000;
@@ -134,7 +134,7 @@ test('/v1/douban/search handles book, film, audio, and all with canonical URLs, 
     'book', '', '[哥伦比亚] 加西亚·马尔克斯', 2011, false,
   ])).digest('base64url'));
 
-  const cacheKey = BASE + '/__catalog-cache/v5/douban?q=' + encodeURIComponent('百年孤独') + '&locale=zh-CN&media=book';
+  const cacheKey = BASE + '/__catalog-cache/v6/douban?q=' + encodeURIComponent('百年孤独') + '&locale=zh-CN&media=book';
   assert.equal(cache.has(cacheKey), true);
   now += 610_000;
   const cachedHit = await (await call('/v1/douban/search?q=' + encodeURIComponent('百年孤独') + '&media=book', { env })).json();
@@ -146,7 +146,7 @@ test('/v1/douban/search handles book, film, audio, and all with canonical URLs, 
   assert.equal(filmRes.candidates[0].externalId, '1291557');
   assert.equal(filmRes.candidates[0].mediaType, 'film');
   assert.equal(filmRes.candidates[0].subtype, 'movie');
-  assert.equal(filmRes.candidates[0].creator, 'In the Mood for Love');
+  assert.equal(filmRes.candidates[0].creator, undefined);
   assert.deepEqual(filmRes.candidates[0].altTitles, { 'zh-CN': ['花样年华'], en: ['In the Mood for Love'] });
 
   const audioRes = await (await call('/v1/douban/search?q=' + encodeURIComponent('七里香') + '&type=audio', { env })).json();

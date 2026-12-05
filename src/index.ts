@@ -144,7 +144,7 @@ function providerEnabled(provider: Provider, env: Env): boolean {
 
 async function fetchCandidates(origin: string, provider: Provider, query: Query, env: Env, ctx: ExecutionContext) {
   // Dedicated versioned key uses only normalized public fields; never clone incoming headers.
-  const key = new URL('/__catalog-cache/v5/' + provider, origin);
+  const key = new URL('/__catalog-cache/v6/' + provider, origin);
   key.search = new URLSearchParams({ q: query.query, locale: query.locale, media: query.media }).toString();
   const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
   if (cache) {

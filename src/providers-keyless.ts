@@ -4,6 +4,9 @@ import {
   type Candidate, type KeylessProvider, type KeylessProviderEntry, type ProviderInput,
 } from './catalog.ts';
 import { decodeEntities } from './html-utils.ts';
+import {
+  interleaveUniqueCandidates, isRateLimitError, mapMusicBrainzRecording, mapMusicBrainzReleaseGroup, sleepAbortable,
+} from './musicbrainz-helpers.ts';
 import { CJK_BOOK_PROVIDERS } from './providers-books-cjk.ts';
 import { searchDouban } from './providers-douban.ts';
 import { searchErogamescape } from './providers-erogamescape.ts';
@@ -73,6 +76,7 @@ async function syosetsu({ query, signal }: ProviderInput): Promise<Candidate[]> 
 }
 
 async function openlibrary({ query, signal }: ProviderInput): Promise<Candidate[]> {
+  if (Array.from(query.trim()).length < 3) return [];
   const data = asRecord(await providerJson(searchUrl('https://openlibrary.org/search.json', {
     q: query, limit: resultCap, fields: 'key,title,author_name,first_publish_year,cover_i,language',
   }), signal));
@@ -270,25 +274,72 @@ async function applepodcasts({ query, signal }: ProviderInput): Promise<Candidat
 }
 
 async function musicbrainz({ query, signal }: ProviderInput): Promise<Candidate[]> {
-  const data = asRecord(await providerJson(searchUrl('https://musicbrainz.org/ws/2/release-group', {
-    query, limit: resultCap, fmt: 'json',
-  }), signal, { headers: { 'user-agent': 'touched.page/1.0 (+https://touched.page)' } }));
-  const groups = data['release-groups'] === undefined ? [] : rows(data['release-groups']);
-  return groups.flatMap(rg => {
-    const externalId = id(rg.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).toLowerCase();
-    const title = text(rg.title);
-    if (!externalId || !title) return [];
-    const credits = records(rg['artist-credit']).map(ac => ac.name || asRecord(ac.artist).name);
-    return [{
-      namespace: 'musicbrainz', externalId, title, altTitles: aliases([[undefined, title]]),
-      mediaType: 'audio', subtype: 'album',
-      creator: creator(credits),
-      releaseYear: year(rg['first-release-date']),
-      coverUrl: `https://coverartarchive.org/release-group/${externalId}/front-500`,
-      canonicalUrl: `https://musicbrainz.org/release-group/${externalId}`,
-      isNsfw: false,
-    }];
-  });
+  const mbInit = { headers: { 'user-agent': 'touched.page/1.0 (+https://touched.page)' } };
+  const fetchRecordings = async (): Promise<Candidate[]> => {
+    const data = asRecord(await providerJson(searchUrl('https://musicbrainz.org/ws/2/recording', {
+      query, limit: resultCap, fmt: 'json',
+    }), signal, mbInit));
+    const list = data.recordings === undefined ? [] : rows(data.recordings);
+    return list.flatMap(rec => {
+      const mapped = mapMusicBrainzRecording(rec);
+      return mapped ? [mapped] : [];
+    });
+  };
+  const fetchReleaseGroups = async (): Promise<Candidate[]> => {
+    const data = asRecord(await providerJson(searchUrl('https://musicbrainz.org/ws/2/release-group', {
+      query, limit: resultCap, fmt: 'json',
+    }), signal, mbInit));
+    const list = data['release-groups'] === undefined ? [] : rows(data['release-groups']);
+    return list.flatMap(rg => {
+      const mapped = mapMusicBrainzReleaseGroup(rg);
+      return mapped ? [mapped] : [];
+    });
+  };
+
+  // MusicBrainz enforces a strict 1 req/sec rate limit per source IP/UA; space recording and
+  // release-group queries politely and tolerate single-endpoint 503 responses without degrading.
+  let recordings: Candidate[] = [];
+  let releaseGroups: Candidate[] = [];
+  let recErr: unknown;
+  let rgErr: unknown;
+
+  try {
+    recordings = await fetchRecordings();
+  } catch (error) {
+    if (isRateLimitError(error) && !signal.aborted) {
+      await sleepAbortable(1100, signal);
+      try {
+        recordings = await fetchRecordings();
+      } catch (retryErr) {
+        recErr = retryErr;
+      }
+    } else {
+      recErr = error;
+    }
+  }
+
+  if (!signal.aborted) {
+    await sleepAbortable(1100, signal);
+    try {
+      releaseGroups = await fetchReleaseGroups();
+    } catch (error) {
+      if (isRateLimitError(error) && recordings.length === 0 && !signal.aborted) {
+        await sleepAbortable(1100, signal);
+        try {
+          releaseGroups = await fetchReleaseGroups();
+        } catch (retryErr) {
+          rgErr = retryErr;
+        }
+      } else {
+        rgErr = error;
+      }
+    }
+  } else {
+    rgErr = signal.reason ?? new Error('Aborted');
+  }
+
+  if (recErr !== undefined && rgErr !== undefined) throw recErr;
+  return interleaveUniqueCandidates(recordings, releaseGroups);
 }
 
 export const KEYLESS_PROVIDER_REGISTRY: Record<KeylessProvider, KeylessProviderEntry> = {

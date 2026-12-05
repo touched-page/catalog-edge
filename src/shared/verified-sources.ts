@@ -18,6 +18,7 @@ export interface SourceRefLike {
   rawUrl?: string | null;
   label?: string | null;
   createdByUserId?: string | null;
+  isPendingConsensus?: boolean;
 }
 
 export interface ResolvedSourceBadge {
@@ -144,7 +145,7 @@ export function isInternalManualSourceRef(ref?: SourceRefLike | null): boolean {
  * - Must pass `isVerifiedSourceRef(ref)` and, when a URL is present, match the same Verified source definition
  */
 export function isVerifiedWorkSourceRef(ref?: SourceRefLike | null): boolean {
-  if (!ref || isInternalManualSourceRef(ref)) return false;
+  if (!ref || ref.isPendingConsensus || isInternalManualSourceRef(ref)) return false;
   const ns = (ref.namespace ?? '').trim().toLowerCase();
   if (!ns || ns === 'web') return false;
   const nsDef = VERIFIED_BY_NAMESPACE.get(ns);
@@ -180,10 +181,11 @@ export function passesPublicCatalogSourceGate(refs: readonly SourceRefLike[]): b
 
 export function filterPublicSourceRefs<T extends SourceRefLike>(
   refs: readonly T[],
-  options: { includeUnverified?: boolean } = {},
+  options: { includeUnverified?: boolean; includePending?: boolean } = {},
 ): T[] {
   if (options.includeUnverified) return [...refs];
-  return refs.filter(ref => isVerifiedSourceRef(ref));
+  if (options.includePending) return refs.filter(ref => Boolean(ref.isPendingConsensus) || isVerifiedSourceRef(ref));
+  return refs.filter(ref => !ref.isPendingConsensus && isVerifiedSourceRef(ref));
 }
 
 export function getVerifiedSourceDisplayName(namespace?: string | null, rawUrl?: string | null): string | undefined {

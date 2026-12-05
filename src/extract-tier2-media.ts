@@ -8,7 +8,7 @@ import {
   type Candidate, type ExtractSourceMeta,
 } from './catalog.ts';
 import {
-  cleanTitle, extractJsonLdObjects, extractMetaTags, extractTitleTag,
+  cleanCreatorName, cleanTitle, extractJsonLdObjects, extractMetaTags, extractTitleTag,
   firstHtmlAttr, firstHtmlText, jsonLdImage, jsonLdNames, normalizeCoverUrl,
   parsePodcastRss, pickJsonLd,
 } from './html-utils.ts';
@@ -37,12 +37,17 @@ const MEDIA_SUFFIXES: Record<string, RegExp[]> = {
   discogs: [/\s*\|\s*Discogs.*$/i],
   rym: [/\s+by\s+[^/]+-\s*Rate Your Music.*$/i, /\s*-\s*Rate Your Music.*$/i],
   taptap: [/\s*-\s*TapTap.*$/i],
-  howlongtobeat: [/\s*\|\s*HowLongToBeat.*$/i, /^How long is\s+/i],
+  howlongtobeat: [/\s*\|\s*HowLongToBeat.*$/i],
   mobygames: [/\s*-\s*MobyGames.*$/i],
   metacritic: [/\s*(?:Reviews|critic reviews)?\s*-\s*Metacritic.*$/i],
   opencritic: [/\s*-\s*OpenCritic.*$/i],
   moegirl: [/\s*-\s*萌娘百科.*$/],
   netease: [/\s*-\s*网易云音乐.*$/],
+  applemusic: [
+    /\s*[-–—]\s*(?:Song|Album|Single|EP)(?:\s+with\s+Lyrics)?\s+by\s+.*$/i,
+    /\s+by\s+.+?\s+on\s+Apple\s+Music.*$/i,
+    /\s*[-–—]\s*Apple\s+Music.*$/i,
+  ],
 };
 
 function schemaMediaType(ld: Record<string, unknown> | undefined, ogType: string): Pick<Candidate, 'mediaType' | 'subtype'> {
@@ -222,7 +227,7 @@ export function extractTier2Media(s: ExtractSourceMeta, html: string, baseUrl: s
 
   const jsonLd = extractJsonLdObjects(html);
   const ld = pickJsonLd(jsonLd, [
-    'Movie', 'TVSeries', 'VideoGame', 'Game', 'MusicAlbum', 'MusicRecording',
+    'Movie', 'TVSeries', 'VideoGame', 'Game', 'MusicAlbum', 'MusicRecording', 'MusicComposition',
     'PodcastSeries', 'PodcastEpisode', 'Product', 'CreativeWork',
   ]);
   if (s.namespace === 'xiaoyuzhou') return extractXiaoyuzhou(html, s, meta, ld, baseUrl);
@@ -232,16 +237,29 @@ export function extractTier2Media(s: ExtractSourceMeta, html: string, baseUrl: s
     /<h1\b[^>]*id=["']title["'][^>]*>([\s\S]*?)<\/h1>/i,
     /<h1\b[^>]*class=["'][^"']*(?:headline-1|album_title|app-info__title)[^"']*["'][^>]*>([\s\S]*?)<\/h1>/i,
   ]) || text(ld?.name || ld?.headline) || meta.get('og:title') || firstHtmlText(html, [/<h1\b[^>]*>([\s\S]*?)<\/h1>/i]) || extractTitleTag(html);
-  const title = cleanTitle(rawTitle, suffixes);
+  let title = cleanTitle(rawTitle, suffixes);
+  if (s.namespace === 'howlongtobeat') {
+    title = title.replace(/^How long is\s+(.+?)\?+$/i, '$1').replace(/^How long is\s+/i, '').trim();
+  }
   if (!title) return null;
 
-  const creatorName = jsonLdNames(ld?.director ?? ld?.byArtist ?? ld?.author ?? ld?.creator ?? ld?.brand)
-    || text(meta.get('music:musician') || meta.get('author') || '', 200)
-    || firstHtmlText(html, [
+  let creatorName = cleanCreatorName(jsonLdNames(ld?.director ?? ld?.byArtist ?? ld?.author ?? ld?.creator ?? ld?.brand))
+    || cleanCreatorName(meta.get('music:musician') || meta.get('author'))
+    || cleanCreatorName(firstHtmlText(html, [
       /<a\b[^>]*itemprop=["']byArtist["'][^>]*>([\s\S]*?)<\/a>/i,
       /<a\b[^>]*class=["'][^"']*artist[^"']*["'][^>]*>([\s\S]*?)<\/a>/i,
       /(?:制作|ブランド|メーカー|サークル|开发者|导演)[:：]?\s*(?:<[^>]*>)*([^<\n\r]+)/i,
-    ]) || undefined;
+    ]));
+  if (!creatorName && s.namespace === 'applemusic') {
+    const ogTitle = meta.get('og:title') || '';
+    const ldDesc = text(ld?.description, 400);
+    const pageTitle = extractTitleTag(html);
+    const amArtist =
+      /\s+by\s+(.+?)\s+on\s+Apple[\s\u00a0]+Music/i.exec(ogTitle)?.[1]
+      || /Listen to .+? by (.+?) on Apple[\s\u00a0]+Music/i.exec(ldDesc)?.[1]
+      || /(?:Song|Album|Single|EP)(?:\s+with\s+Lyrics)?\s+by\s+(.+?)\s*[-–—]\s*Apple[\s\u00a0]+Music/i.exec(pageTitle)?.[1];
+    if (amArtist) creatorName = cleanCreatorName(amArtist);
+  }
 
   const releaseYear = year(ld?.datePublished || ld?.releaseDate || ld?.startDate || meta.get('video:release_date') || meta.get('og:release_date')
     || firstHtmlText(html, [/(?:発売日|配信開始日|Released|Release Date)[:：]?\s*([^<\n\r]+)/i]));
@@ -283,9 +301,8 @@ export function extractGenericHtmlOrRss(
   if (!title) return null;
 
   const inferred = s.mediaTypeHint ? { mediaType: s.mediaTypeHint, subtype: s.subtypeHint } : schemaMediaType(ld, meta.get('og:type') ?? '');
-  const creatorName = jsonLdNames(ld?.author ?? ld?.director ?? ld?.byArtist ?? ld?.creator)
-    || text(meta.get('book:author') || meta.get('author') || meta.get('music:musician') || '', 200)
-    || undefined;
+  const creatorName = cleanCreatorName(jsonLdNames(ld?.author ?? ld?.director ?? ld?.byArtist ?? ld?.creator))
+    || cleanCreatorName(meta.get('book:author') || meta.get('author') || meta.get('music:musician'));
   const releaseYear = year(ld?.datePublished || ld?.releaseDate || ld?.startDate || meta.get('book:release_date') || meta.get('video:release_date'));
   const coverUrl = jsonLdImage(ld?.image, url) || normalizeCoverUrl(meta.get('og:image') || meta.get('twitter:image'), url);
   const alt = text(Array.isArray(ld?.alternateName) ? ld.alternateName[0] : ld?.alternateName);

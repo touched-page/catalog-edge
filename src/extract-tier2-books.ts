@@ -1,10 +1,10 @@
 import { normalizeKnownHdCoverUrl } from './shared/media-policy.ts';
 import {
-  aliases, asRecord, inferLocale, providerJson, text, year,
+  aliases, asRecord, creator, inferLocale, providerJson, text, year,
   type Candidate, type ExtractSourceMeta,
 } from './catalog.ts';
 import {
-  cleanTitle, extractJsonLdObjects, extractMetaTags, extractTitleTag,
+  cleanCreatorName, cleanTitle, extractJsonLdObjects, extractMetaTags, extractTitleTag,
   firstHtmlAttr, firstHtmlText, jsonLdImage, jsonLdNames, normalizeCoverUrl,
   pickJsonLd, stripTags,
 } from './html-utils.ts';
@@ -24,13 +24,13 @@ const SUFFIX_CLEANUPS: Record<string, RegExp[]> = {
   fanqie: [/完整版在线免费阅读.*$/, /_番茄小说.*$/, /-番茄小说.*$/, /_最新章节.*$/],
   weread: [/[-_]\s*微信读书.*$/],
   jjwxc: [/_晋江文学城.*$/, /_【.*?】.*$/],
-  ciweimao: [/[-_]\s*刺猬猫.*$/],
+  ciweimao: [/最新章节(?:\([^)]*\))?.*$/, /无弹窗.*$/, /[-_]\s*(?:刺猬猫|欢乐书客).*$/],
   sfacg: [/\s*-\s*小说全文阅读.*$/, /[-_]\s*SF轻小说.*$/i],
   wenku8: [/\s*-\s*轻小说文库.*$/, /\s*-\s*轻小说.*$/],
   gongzicp: [/[-_]\s*长佩.*$/],
   books_tw: [/\s*[-|｜]\s*博客來.*$/],
   readmoo: [/\s*[-|｜]\s*Readmoo.*$/i],
-  ypshuo: [/[-_|｜]\s*(?:阅评说|閱評說).*$/],
+  ypshuo: [/_小说评分与书评.*$/, /[-_|｜]\s*(?:阅评说|閱評說).*$/],
   douban: [/\s*\(豆瓣\)\s*$/],
   kakuyomu: [/\s*-\s*カクヨム.*$/],
   bookwalker: [/線上看.*$/, /\s*[-｜|]\s*BOOK☆WALKER.*$/i, /\s*｜電子書籍.*$/, /\s*\|.*$/],
@@ -135,6 +135,143 @@ function extractAo3(html: string, meta: Map<string, string>, baseUrl: string): P
   };
 }
 
+const KADOKAWA_ROLE_PREFIX_RE = /^(?:著者|著|作|原作|文|漫画|画|絵|イラスト|キャラクター原案|原案|構成|脚本|監修|翻訳|訳|編|編集|写真|声|出演|ノベライズ|コミック)[:：\s\u00a0]+/u;
+const KADOKAWA_CORP_RE = /^(?:KADOKAWA(?:\s+CORPORATION)?|株式会社\s*KADOKAWA|角川書店)$/i;
+const AMAZON_SHELL_TITLE_RE = /^(?:amazon(?:\.[a-z.]+)?|关注作者|follow(?:\s+the)?\s+author|著者フォロー|sorry!\s*something went wrong!?|robot check)$/i;
+const BNF_SHELL_TITLE_RE = /^(?:bnf catalogue g(?:é|&eacute;)n(?:é|&eacute;)ral|catalogue g(?:é|&eacute;)n(?:é|&eacute;)ral|notice bibliographique|data\.bnf\.fr|erreur\s*\d+.*)$/i;
+
+function extractAmazon(html: string, meta: Map<string, string>, baseUrl: string): Partial<Candidate> | null {
+  let title = firstHtmlText(html, [
+    /<span\b[^>]*id=["'](?:ebooks)?productTitle["'][^>]*>([\s\S]*?)<\/span>/i,
+    /<h1\b[^>]*id=["']title["'][^>]*>([\s\S]*?)<\/h1>/i,
+  ]);
+  if (!title) {
+    const pageTitle = extractTitleTag(html);
+    const m = /^Amazon\.[a-z.]+\s*[:：]\s*(.+)$/i.exec(pageTitle);
+    if (m?.[1]) {
+      title = cleanTitle(m[1], [
+        /\s*[:：]\s*97[89]\d{10}\b.*$/,
+        /\s*[:：]\s*[^:：]+\s*[:：]\s*(?:Books|图书|日本图书|本|洋書|Kindle\s*(?:Store|ストア)).*$/i,
+        /\s*[:：]\s*(?:Books|图书|日本图书|本|洋書|Kindle\s*(?:Store|ストア)).*$/i,
+      ]);
+    }
+  }
+  if (!title || AMAZON_SHELL_TITLE_RE.test(title)) return null;
+
+  const bylineBlock = /id=["']bylineInfo["'][^>]*>([\s\S]{0,3000}?)<\/div>/i.exec(html)?.[1] ?? '';
+  const authorNames = [...bylineBlock.matchAll(/<a\b[^>]*class=["'][^"']*a-link-normal[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi)]
+    .map(m => cleanCreatorName(stripTags(m[1])))
+    .filter((name): name is string => typeof name === 'string' && name.length > 0 && !/^(?:visit the|see all|follow|关注|著者フォロー|format)/i.test(name));
+  const creatorName = creator(authorNames);
+  const coverUrl = normalizeCoverUrl(
+    firstHtmlAttr(html, [
+      /\bdata-old-hires=["'](https:\/\/[^"']+)["']/i,
+      /<img\b[^>]*id=["'](?:landingImage|imgBlkFront|ebooksImgBlkFront)["'][^>]*src=["'](https:\/\/[^"']+)["']/i,
+    ]) || meta.get('og:image'),
+    baseUrl,
+  );
+  return { title, creator: creatorName, coverUrl };
+}
+
+function extractBnf(html: string, meta: Map<string, string>, baseUrl: string): Partial<Candidate> | null {
+  if (/\/error\d+\.do(?:$|[?#])/i.test(baseUrl)) return null;
+  if (/<h1\b[^>]*>\s*ERREUR\s*\d+/i.test(html)) return null;
+
+  let rawTitle = meta.get('dc.title') || '';
+  if (rawTitle && rawTitle.includes(' / ')) {
+    rawTitle = rawTitle.split(' / ')[0].trim() || rawTitle;
+  }
+  if (!rawTitle) {
+    const pageTitle = extractTitleTag(html);
+    if (pageTitle && !BNF_SHELL_TITLE_RE.test(pageTitle)) {
+      rawTitle = cleanTitle(pageTitle, [
+        /^Notice bibliographique\s+/i,
+        /\s*\|\s*Accueil\s*\|.*$/i,
+        /\s*\|\s*BnF.*$/i,
+      ]);
+      if (rawTitle.includes(' / ')) rawTitle = rawTitle.split(' / ')[0].trim() || rawTitle;
+    }
+  }
+  const title = text(rawTitle);
+  if (!title || BNF_SHELL_TITLE_RE.test(title)) return null;
+
+  const rawCreator = meta.get('dc.creator') || '';
+  const cleanedCreator = rawCreator
+    ? cleanCreatorName(rawCreator.replace(/\.\s*(?:Auteur du texte|Interprète|Compositeur|Illustrateur|Traducteur|Éditeur scientifique|Directeur de publication|Réalisateur|Scénariste|Dessinateur).*$/i, ''))
+    : undefined;
+  const ogImg = meta.get('og:image');
+  const coverUrl = ogImg && !/bnf-catalogue-vignette-facebook/i.test(ogImg)
+    ? normalizeCoverUrl(ogImg, baseUrl)
+    : undefined;
+  return {
+    title,
+    creator: cleanedCreator,
+    releaseYear: year(meta.get('dc.date')),
+    coverUrl,
+  };
+}
+
+function cleanKadokawaContributor(raw: string): string {
+  const stripped = stripTags(raw).replace(KADOKAWA_ROLE_PREFIX_RE, '').replace(/\s+/g, ' ').trim();
+  return stripped && !KADOKAWA_CORP_RE.test(stripped) ? stripped : '';
+}
+
+function extractKadokawa(html: string, meta: Map<string, string>, baseUrl: string): Partial<Candidate> | null {
+  const pageTitle = extractTitleTag(html);
+  const bracketTitle = /^「([^」]+)」/.exec(pageTitle)?.[1];
+  const title = firstHtmlText(html, [
+    /<h1\b[^>]*class=["'][^"']*book-title[^"']*["'][^>]*>([\s\S]*?)<\/h1>/i,
+    /<h1\b[^>]*itemprop=["']name["'][^>]*>([\s\S]*?)<\/h1>/i,
+  ]) || cleanTitle(meta.get('og:title') || bracketTitle || pageTitle, [
+    /\s*[-|｜]\s*(?:KADOKAWA|電撃文庫|MF文庫J|GA文庫|ファンタジア文庫|スニーカー文庫).*$/i,
+  ]);
+  if (!title) return null;
+
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const pushName = (val: string) => {
+    const cleaned = cleanCreatorName(cleanKadokawaContributor(val));
+    if (!cleaned || seen.has(cleaned.toLowerCase())) return;
+    seen.add(cleaned.toLowerCase());
+    names.push(cleaned);
+  };
+  const ulMatch = /<ul\b[^>]*class=["'][^"']*book-auth[eo]r(?:-pc)?[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i.exec(html);
+  if (ulMatch?.[1]) {
+    for (const li of ulMatch[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) pushName(li[1]);
+  }
+  if (!names.length) {
+    const delegate = firstHtmlAttr(html, [
+      /<input\b[^>]*id=["']hideDelegateAuthor["'][^>]*value=["']([^"']+)["']/i,
+      /<input\b[^>]*value=["']([^"']+)["'][^>]*id=["']hideDelegateAuthor["']/i,
+    ]);
+    if (delegate) pushName(delegate);
+  }
+  if (!names.length) {
+    const hiddenAuthors = firstHtmlText(html, [
+      /<span\b[^>]*class=["']authors(?:-pc)?["'][^>]*>([\s\S]*?)<\/span>/i,
+    ]);
+    if (hiddenAuthors) pushName(hiddenAuthors);
+  }
+  if (!names.length) {
+    const titleAuthor = /^「[^」]+」\s*([^[\]「」\-｜|]+?)\s*(?:\[|[-｜|]|$)/.exec(pageTitle)?.[1];
+    if (titleAuthor) pushName(titleAuthor);
+  }
+
+  const releaseYear = year(
+    firstHtmlAttr(html, [
+      /<[^>]+itemprop=["']datePublished["'][^>]*content=["']([^"']+)["']/i,
+      /<[^>]+content=["']([^"']+)["'][^>]*itemprop=["']datePublished["']/i,
+    ]) || firstHtmlText(html, [/(?:発売日|出版日)[:：]?\s*([^<\n\r]{4,40})/i]),
+  );
+  const rawCover = firstHtmlAttr(html, [
+    /<a\b[^>]*id=["']large_img["'][^>]*href=["']([^"']+)["']/i,
+    /<a\b[^>]*href=["']([^"']+)["'][^>]*id=["']large_img["']/i,
+    /\bdata-original=["'](https:\/\/cdn\.kdkw\.jp\/[^"']+)["']/i,
+  ]) || meta.get('og:image');
+  const coverUrl = rawCover && !/noimage\.png/i.test(rawCover) ? normalizeCoverUrl(rawCover, baseUrl) : undefined;
+  return { title, creator: creator(names), releaseYear, coverUrl };
+}
+
 export async function extractTier2Books(
   s: ExtractSourceMeta, html: string, baseUrl: string,
 ): Promise<Candidate | null> {
@@ -153,7 +290,18 @@ export async function extractTier2Books(
   let mediaType: Candidate['mediaType'] = s.mediaTypeHint ?? 'book';
   const subtype = s.subtypeHint;
 
-  if (s.namespace === 'kakuyomu') {
+  if (s.namespace === 'amazon') {
+    const amz = extractAmazon(html, meta, baseUrl);
+    if (!amz?.title) return null;
+    ({ title, creator: creatorName, coverUrl } = { title: amz.title, ...amz });
+  } else if (s.namespace === 'bnf') {
+    const bnf = extractBnf(html, meta, baseUrl);
+    if (!bnf?.title) return null;
+    ({ title, creator: creatorName, releaseYear, coverUrl } = { title: bnf.title, ...bnf });
+  } else if (s.namespace === 'kadokawa' || (JP_BUNKO_NS.has(s.namespace) && /book-auth[eo]r|KADOKAWA CORPORATION/i.test(html))) {
+    const kad = extractKadokawa(html, meta, baseUrl);
+    if (kad?.title) ({ title, creator: creatorName, releaseYear, coverUrl } = { title: kad.title, ...kad });
+  } else if (s.namespace === 'kakuyomu') {
     const k = extractKakuyomu(html, s, meta, baseUrl);
     if (k?.title) ({ title, creator: creatorName, releaseYear, coverUrl } = { title: k.title, ...k });
   } else if (s.namespace === 'ndl') {
@@ -225,36 +373,64 @@ export async function extractTier2Books(
   }
   if (!title) return null;
 
+  if (s.namespace === 'ciweimao') {
+    const authSuffix = /\s+([^\s]{1,30})\s+著$/.exec(title);
+    if (authSuffix) {
+      title = title.slice(0, authSuffix.index).trim();
+      if (!creatorName) creatorName = cleanCreatorName(authSuffix[1]);
+    }
+  }
+
   if (!creatorName && s.namespace === 'naverseries') {
     const desc = meta.get('og:description') || meta.get('description') || '';
     const m = /(?:작가|글|그림)[:：]\s*([^,/\n\r|·"]+)/.exec(desc);
-    if (m?.[1]) creatorName = text(m[1], 120) || undefined;
+    if (m?.[1]) creatorName = cleanCreatorName(m[1], 120);
   }
   if (!creatorName && s.namespace === 'sfacg') {
     const titleParts = extractTitleTag(html).split(/\s+-\s+/).map(p => p.trim()).filter(Boolean);
     if (titleParts.length >= 4 && /sf轻小说/i.test(titleParts[titleParts.length - 1])) {
-      creatorName = titleParts[titleParts.length - 2] || undefined;
+      creatorName = cleanCreatorName(titleParts[titleParts.length - 2]);
     }
   }
-  if (!creatorName) {
+  if (!creatorName && s.namespace !== 'bnf') {
     const bodyHtml = html.replace(/<(?:meta|script|style)\b[\s\S]*?(?:<\/(?:script|style)>|\/>|>)/gi, ' ');
-    creatorName = jsonLdNames(ld?.author ?? ld?.director ?? ld?.byArtist ?? ld?.creator)
-      || text(meta.get('og:novel:author') || meta.get('book:author') || meta.get('author') || '', 200)
-      || firstHtmlText(bodyHtml, [
+    const metaCreator = cleanCreatorName(
+      meta.get('og:novel:author') || meta.get('book:author') || meta.get('music:musician') || meta.get('author'),
+    );
+    const filteredMetaCreator = metaCreator && !(
+      (s.namespace === 'kadokawa' || JP_BUNKO_NS.has(s.namespace)) && KADOKAWA_CORP_RE.test(metaCreator)
+    ) && !(s.namespace === 'readmoo' && /^Readmoo(?:讀墨電子書)?$/i.test(metaCreator))
+      ? metaCreator
+      : undefined;
+    creatorName = cleanCreatorName(jsonLdNames(ld?.author ?? ld?.director ?? ld?.byArtist ?? ld?.creator))
+      || filteredMetaCreator
+      || cleanCreatorName(firstHtmlText(bodyHtml, [
         /<[^>]+itemprop=["']author["'][^>]*>([\s\S]*?)<\/[^>]+>/i,
         /<a\b[^>]*class=["'][^"']*(?:writer|author-name|bookInfo_author_link|ContributorLink__name)[^"']*["'][^>]*>([\s\S]*?)<\/a>/i,
         /(?:作者|著|著者|原作|작가)[:：]\s*(?:<[^>]*>)*([^"'<>\n\r]{1,80})/i,
-      ])
-      || undefined;
+      ]));
   }
-  if (!releaseYear) {
+  if (s.namespace === 'readmoo') {
+    if (creatorName && /^Readmoo(?:讀墨電子書)?$/i.test(creatorName)) creatorName = undefined;
+    const rmSplit = /^(.+?)\s+-\s+([^-]{1,40})$/.exec(title);
+    if (rmSplit?.[1] && rmSplit[2]) {
+      const suffixPart = rmSplit[2].trim();
+      if (!creatorName) {
+        title = rmSplit[1].trim();
+        creatorName = cleanCreatorName(suffixPart);
+      } else if (suffixPart.replace(/\s+/g, '').toLowerCase() === creatorName.replace(/\s+/g, '').toLowerCase()) {
+        title = rmSplit[1].trim();
+      }
+    }
+  }
+  if (!releaseYear && s.namespace !== 'bnf') {
     releaseYear = year(ld?.datePublished || ld?.releaseDate || meta.get('book:release_date') || meta.get('og:novel:update_time')
       || firstHtmlText(html, [
         /<span\b[^>]*class=["'][^"']*year[^"']*["'][^>]*>([\s\S]*?)<\/span>/i,
         /(?:出版年|出版日期|上映日期|发行时间|発売日|发售日期|발행일)[:：]?\s*(?:<\/span>\s*)?([^<\n\r]{4,40})/i,
       ]));
   }
-  if (!coverUrl) {
+  if (!coverUrl && s.namespace !== 'bnf') {
     coverUrl = jsonLdImage(ld?.image, baseUrl)
       || normalizeCoverUrl(meta.get('og:novel:image') || meta.get('og:image') || meta.get('twitter:image') || firstHtmlAttr(html, [
         /<div\b[^>]*id=["']mainpic["'][^>]*>[\s\S]*?<img\b[^>]*src=["']([^"']+)["']/i,

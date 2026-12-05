@@ -138,7 +138,7 @@ async function naverseries({ query, signal }: ProviderInput): Promise<Candidate[
       const h3Title = /<h3[^>]*>[\s\S]*?<a\b[^>]*>([\s\S]*?)<\/a>/i.exec(li)?.[1];
       const imgAlt = /<img\b[^>]*\balt=["']([^"']+)["']/i.exec(li)?.[1];
       const rawTitle = (h3Title ? stripTags(h3Title) : '') || (imgAlt ? decodeEntities(imgAlt) : '');
-      const title = text(rawTitle.replace(/\s*\(총\s*\d+화(?:\/[^)]*)?\)\s*$/u, ''));
+      const title = text(rawTitle.replace(/\s*\(총\s*\d+[화권회](?:\/[^)]*)?\)\s*$/u, ''));
       if (!title) continue;
 
       seen.add(externalId);

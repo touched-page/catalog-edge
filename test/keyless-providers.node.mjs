@@ -137,6 +137,18 @@ test('individual keyless provider routes normalize fields, locale, and NSFW flag
         });
       case 'musicbrainz.org':
         assert.match(init.headers.get('user-agent'), /^touched\.page\/1\.0/);
+        if (url.pathname === '/ws/2/recording') {
+          return Response.json({
+            recordings: [{
+              id: '3d5f5b21-c05f-4c7d-8ae2-76b56292f7c3', title: 'Paranoid Android',
+              'first-release-date': '1997-05-21', 'artist-credit': [{ name: 'Radiohead' }],
+              releases: [{
+                id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'Official', title: 'OK Computer',
+                'release-group': { id: 'f5093c06-23e3-404f-aeaa-40f72885ee3a', title: 'OK Computer', 'primary-type': 'Album' },
+              }],
+            }],
+          });
+        }
         return Response.json({
           'release-groups': [{
             id: 'f5093c06-23e3-404f-aeaa-40f72885ee3a', title: 'OK Computer',
@@ -196,9 +208,16 @@ test('individual keyless provider routes normalize fields, locale, and NSFW flag
   assert.equal(podRes.candidates[0].isNsfw, true);
 
   const mbRes = await (await call('/v1/musicbrainz/search?q=ok+computer')).json();
+  assert.equal(mbRes.candidates.length, 2);
+  assert.equal(mbRes.candidates[0].externalId, 'recording/3d5f5b21-c05f-4c7d-8ae2-76b56292f7c3');
+  assert.equal(mbRes.candidates[0].subtype, 'music');
+  assert.equal(mbRes.candidates[0].albumTitle, 'OK Computer');
   assert.equal(mbRes.candidates[0].coverUrl, 'https://coverartarchive.org/release-group/f5093c06-23e3-404f-aeaa-40f72885ee3a/front-500');
-  assert.equal(mbRes.candidates[0].releaseYear, 1997);
-  assert.equal(calls.length, 10);
+  assert.equal(mbRes.candidates[1].externalId, 'f5093c06-23e3-404f-aeaa-40f72885ee3a');
+  assert.equal(mbRes.candidates[1].subtype, 'album');
+  assert.equal(mbRes.candidates[1].coverUrl, 'https://coverartarchive.org/release-group/f5093c06-23e3-404f-aeaa-40f72885ee3a/front-500');
+  assert.equal(mbRes.candidates[1].releaseYear, 1997);
+  assert.equal(calls.length, 11);
 });
 
 test('/v1/keyless/search filters by media, signs cached hits freshly, and validates query params', async t => {
@@ -235,9 +254,9 @@ test('/v1/keyless/search filters by media, signs cached hits freshly, and valida
   const firstSig = gameRes.candidates[0].catalogSig;
   assert.ok(firstSig);
 
-  const cachedGame = cache.get(BASE + '/__catalog-cache/v5/gog?q=hades&locale=zh-CN&media=game');
+  const cachedGame = cache.get(BASE + '/__catalog-cache/v6/gog?q=hades&locale=zh-CN&media=game');
   assert.equal((await cachedGame.clone().json())[0].catalogSig, undefined);
-  assert.equal(cache.has(BASE + '/__catalog-cache/v5/erogamescape?q=hades&locale=zh-CN&media=game'), true);
+  assert.equal(cache.has(BASE + '/__catalog-cache/v6/erogamescape?q=hades&locale=zh-CN&media=game'), true);
 
   now += 610_000;
   const hitRes = await (await call('/v1/keyless/search?q=hades&media=game', { env })).json();
@@ -252,7 +271,7 @@ test('/v1/keyless/search filters by media, signs cached hits freshly, and valida
   const audioRes = await (await call('/v1/keyless/search?q=pod&media=audio&providers=applepodcasts,musicbrainz,gog')).json();
   assert.deepEqual(audioRes.providersUsed, ['applepodcasts', 'musicbrainz']);
   assert.deepEqual(audioRes.candidates.map(c => c.namespace), ['applepodcasts', 'musicbrainz']);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
 });
 
 test('GOG skips CJK-only queries with zero upstream calls and filters irrelevant Latin matches', async t => {

@@ -3,6 +3,7 @@ import {
   searchUrl, stripOuterBookQuotes, text, year,
   type Candidate, type Env, type ExtractSourceMeta, type Locale,
 } from './catalog.ts';
+import { t1Apple, t1MusicBrainz, t1Netease, t1Oembed } from './extract-tier1-audio.ts';
 import { decodeEntities, decodeHtmlBytes, normalizeCoverUrl } from './html-utils.ts';
 import { safeFetchBytes } from './ssrf.ts';
 
@@ -243,58 +244,6 @@ async function t1MangaUpdates(s: ExtractSourceMeta, signal: AbortSignal): Promis
   };
 }
 
-async function t1Apple(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
-  const data = asRecord(await providerJson(searchUrl('https://itunes.apple.com/lookup', { id: s.externalId }), signal));
-  const item = records(data.results)[0];
-  if (!item) return null;
-  const title = text(item.collectionName || item.trackName);
-  if (!title) return null;
-  const art = cover(item.artworkUrl600 || item.artworkUrl100 || item.artworkUrl60, ['.mzstatic.com']);
-  const isPod = s.namespace === 'applepodcasts';
-  return {
-    namespace: s.namespace, externalId: s.externalId, title, altTitles: aliases([[undefined, title]]),
-    mediaType: 'audio', subtype: isPod ? 'podcast' : 'album',
-    creator: creator([item.artistName]), releaseYear: year(item.releaseDate),
-    coverUrl: art?.replace(/\d+x\d+bb\.(jpg|png|webp)(?=$|\?)/i, '600x600bb.jpg'),
-    coverFallbackUrl: art, canonicalUrl: s.canonicalUrl,
-    isNsfw: item.collectionExplicitness === 'explicit',
-  };
-}
-
-async function t1MusicBrainz(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
-  const isRel = s.canonicalUrl.includes('/release/');
-  const kind = isRel ? 'release' : 'release-group';
-  const data = asRecord(await providerJson(searchUrl(`https://musicbrainz.org/ws/2/${kind}/${s.externalId}`, {
-    fmt: 'json', inc: 'artist-credits',
-  }), signal, { headers: { 'user-agent': 'touched.page/1.0 (+https://touched.page)' } }));
-  const title = text(data.title);
-  if (!title) return null;
-  const credits = records(data['artist-credit']).map(ac => ac.name || asRecord(ac.artist).name);
-  return {
-    namespace: 'musicbrainz', externalId: s.externalId, title, altTitles: aliases([[undefined, title]]),
-    mediaType: 'audio', subtype: 'album', creator: creator(credits),
-    releaseYear: year(data['first-release-date'] || data.date),
-    coverUrl: `https://coverartarchive.org/${kind}/${s.externalId}/front-500`,
-    canonicalUrl: s.canonicalUrl, isNsfw: false,
-  };
-}
-
-async function t1Oembed(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
-  const endpoint = s.namespace === 'spotify'
-    ? searchUrl('https://open.spotify.com/oembed', { url: s.canonicalUrl })
-    : searchUrl('https://www.youtube.com/oembed', { url: s.canonicalUrl, format: 'json' });
-  const data = asRecord(await providerJson(endpoint, signal));
-  const title = text(data.title);
-  if (!title) return null;
-  return {
-    namespace: s.namespace, externalId: s.externalId, title, altTitles: aliases([[undefined, title]]),
-    mediaType: 'audio', subtype: s.subtypeHint,
-    creator: text(data.author_name, 200) || undefined,
-    coverUrl: normalizeCoverUrl(typeof data.thumbnail_url === 'string' ? data.thumbnail_url : undefined),
-    canonicalUrl: s.canonicalUrl, isNsfw: false,
-  };
-}
-
 async function t1Wikidata(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal): Promise<Candidate | null> {
   const data = asRecord(await providerJson(`https://www.wikidata.org/wiki/Special:EntityData/${s.externalId}.json`, signal));
   const ent = asRecord(asRecord(data.entities)[s.externalId]);
@@ -451,7 +400,8 @@ const TIER1_HANDLERS: Record<string, (c: Tier1Ctx) => Promise<Candidate | null>>
   syosetsu: c => t1Syosetsu(c.s, c.signal), openlibrary: c => t1OpenLibrary(c.s, c.signal),
   googlebooks: c => t1GoogleBooks(c.s, c.env, c.signal), mangaupdates: c => t1MangaUpdates(c.s, c.signal),
   applemusic: c => t1Apple(c.s, c.signal), applepodcasts: c => t1Apple(c.s, c.signal),
-  musicbrainz: c => t1MusicBrainz(c.s, c.signal), spotify: c => t1Oembed(c.s, c.signal),
+  musicbrainz: c => t1MusicBrainz(c.s, c.signal), netease: c => t1Netease(c.s, c.signal),
+  spotify: c => t1Oembed(c.s, c.signal),
   youtubemusic: c => t1Oembed(c.s, c.signal), wikidata: c => t1Wikidata(c.s, c.locale, c.signal),
   wikipedia: c => t1Wikipedia(c.s, c.signal), bilibili: c => t1Bilibili(c.s, c.signal),
   tmdb: c => t1Tmdb(c.s, c.locale, c.env, c.signal), gog: c => t1Gog(c.s, c.signal),

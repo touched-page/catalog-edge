@@ -49,6 +49,7 @@ export interface Candidate {
   mediaType: Exclude<Media, 'all'>;
   subtype?: string;
   creator?: string;
+  albumTitle?: string;
   releaseYear?: number;
   coverUrl?: string;
   coverFallbackUrl?: string;
@@ -218,6 +219,13 @@ export function cover(value: unknown, hosts: string[]): string | undefined {
 
 export function creator(names: unknown[]): string | undefined {
   return text(names.map(name => text(name, 200)).filter(Boolean).slice(0, 3).join(', '), 200) || undefined;
+}
+
+export function distinctAlbumTitle(trackTitle: string, rawAlbum: unknown): string | undefined {
+  const album = text(rawAlbum);
+  if (!album) return undefined;
+  const normAlbum = album.replace(/\s*-\s*(?:Single|EP)$/i, '').trim().toLowerCase();
+  return normAlbum && normAlbum !== trackTitle.trim().toLowerCase() ? album : undefined;
 }
 
 export function searchUrl(endpoint: string, params: Record<string, string>): URL {

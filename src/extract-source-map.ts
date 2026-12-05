@@ -60,12 +60,31 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
       { mediaTypeHint: m[1].toLowerCase() === 'anime' ? 'film' : 'book', subtypeHint: m[1].toLowerCase() === 'anime' ? 'anime' : 'comic' })),
   rx(['gog.com', 'www.gog.com'], /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?game\/([a-z0-9_-]+)/i,
     m => meta('gog', m[1], `https://www.gog.com/en/game/${m[1]}`, { mediaTypeHint: 'game' })),
-  rx(['music.apple.com'], /^\/(?:[a-z]{2}\/)?album\/(?:[^/]+\/)?(\d+)/i,
-    m => meta('applemusic', m[1], `https://music.apple.com/album/${m[1]}`, { mediaTypeHint: 'audio', subtypeHint: 'album' })),
+  [['music.apple.com', 'itunes.apple.com'], (u, _h, path) => {
+    const song = /^\/(?:[a-z]{2}\/)?song\/(?:[^/]+\/)?(\d+)/i.exec(path);
+    if (song) {
+      return meta('applemusic', `song/${song[1]}`, `https://music.apple.com/song/${song[1]}`, { mediaTypeHint: 'audio', subtypeHint: 'music' });
+    }
+    const album = /^\/(?:[a-z]{2}\/)?album\/(?:[^/]+\/)?(\d+)/i.exec(path);
+    if (!album) return null;
+    const trackIds = u.searchParams.getAll('i');
+    if (trackIds.length === 1 && /^\d+$/.test(trackIds[0])) {
+      return meta('applemusic', `song/${trackIds[0]}`, `https://music.apple.com/song/${trackIds[0]}`, { mediaTypeHint: 'audio', subtypeHint: 'music' });
+    }
+    if (trackIds.length > 0) return null;
+    return meta('applemusic', album[1], `https://music.apple.com/album/${album[1]}`, { mediaTypeHint: 'audio', subtypeHint: 'album' });
+  }],
   rx(['podcasts.apple.com'], /^\/(?:[a-z]{2}\/)?podcast\/(?:[^/]+\/)?id(\d+)/i,
     m => meta('applepodcasts', m[1], `https://podcasts.apple.com/podcast/id${m[1]}`, { mediaTypeHint: 'audio', subtypeHint: 'podcast' })),
-  rx(['musicbrainz.org', 'www.musicbrainz.org'], /^\/(release-group|release)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i,
-    m => meta('musicbrainz', m[2].toLowerCase(), `https://musicbrainz.org/${m[1].toLowerCase()}/${m[2].toLowerCase()}`, { mediaTypeHint: 'audio', subtypeHint: 'album' })),
+  rx(['musicbrainz.org', 'www.musicbrainz.org'], /^\/(release-group|release|recording)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i,
+    m => {
+      const kind = m[1].toLowerCase();
+      const mbid = m[2].toLowerCase();
+      if (kind === 'recording') {
+        return meta('musicbrainz', `recording/${mbid}`, `https://musicbrainz.org/recording/${mbid}`, { mediaTypeHint: 'audio', subtypeHint: 'music' });
+      }
+      return meta('musicbrainz', mbid, `https://musicbrainz.org/${kind}/${mbid}`, { mediaTypeHint: 'audio', subtypeHint: 'album' });
+    }),
   [['erogamescape.dyndns.org', 'erogamescape.org'], (u, _h, path) => {
     const id = /game\.php$/i.test(path) ? u.searchParams.get('game') ?? '' : '';
     return /^\d+$/.test(id)
@@ -108,8 +127,8 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
     m => meta('books_tw', m[1], `https://www.books.com.tw/products/${m[1]}`, { mediaTypeHint: 'book' })),
   rx(['readmoo.com', 'www.readmoo.com', 'store.readmoo.com'], /^\/book\/(\d+)/,
     m => meta('readmoo', m[1], `https://readmoo.com/book/${m[1]}`, { mediaTypeHint: 'book' })),
-  rx(['ypshuo.com', 'www.ypshuo.com'], /^\/book\/(\d+)/,
-    m => meta('ypshuo', m[1], `https://www.ypshuo.com/book/${m[1]}`, { mediaTypeHint: 'book', subtypeHint: 'web_novel' })),
+  rx(['ypshuo.com', 'www.ypshuo.com'], /^\/(?:novel|book)\/(\d+)(?:\.html)?(?:\/|$)/i,
+    m => meta('ypshuo', m[1], `https://www.ypshuo.com/novel/${m[1]}.html`, { mediaTypeHint: 'book', subtypeHint: 'web_novel' })),
   [['book.douban.com', 'movie.douban.com', 'music.douban.com', 'www.douban.com', 'douban.com', 'm.douban.com'], (_u, host, path) => {
     const gm = /^\/game\/(\d+)(?:\/|$)/i.exec(path);
     if (gm) return meta('douban', gm[1], `https://www.douban.com/game/${gm[1]}/`, { mediaTypeHint: 'game' });
@@ -153,7 +172,10 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
   rx(['bilibili.com', 'www.bilibili.com', 'm.bilibili.com'], /^\/bangumi\/(?:media\/(md\d+)|play\/((?:ep|ss)\d+))/,
     m => meta('bilibili', m[1] ?? m[2], m[1] ? `https://www.bilibili.com/bangumi/media/${m[1]}` : `https://www.bilibili.com/bangumi/play/${m[2]}`, { mediaTypeHint: 'film', subtypeHint: 'anime' })),
   rx(['open.spotify.com'], /^\/(?:intl-[a-z-]+\/)?(album|track|show|episode)\/([a-zA-Z0-9]+)/,
-    m => meta('spotify', `${m[1]}/${m[2]}`, `https://open.spotify.com/${m[1]}/${m[2]}`, { mediaTypeHint: 'audio', subtypeHint: m[1] === 'show' || m[1] === 'episode' ? 'podcast' : 'album' })),
+    m => meta('spotify', `${m[1]}/${m[2]}`, `https://open.spotify.com/${m[1]}/${m[2]}`, {
+      mediaTypeHint: 'audio',
+      subtypeHint: m[1] === 'show' || m[1] === 'episode' ? 'podcast' : m[1] === 'track' ? 'music' : 'album',
+    })),
   [['music.youtube.com'], (u) => {
     const vid = u.searchParams.get('v') ?? u.searchParams.get('list') ?? '';
     return /^[A-Za-z0-9_-]+$/.test(vid)
@@ -234,10 +256,13 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
     m => meta('rym', m[1], `https://rateyourmusic.com/release/${m[1]}/`, { mediaTypeHint: 'audio', subtypeHint: 'album' })),
   [['music.163.com'], (u) => {
     const q = u.hash.includes('?') ? u.hash.split('?')[1] : u.search.slice(1);
-    const kind = /#\/(album|song)\b/i.exec(u.hash)?.[1] ?? /^\/(album|song)\b/i.exec(u.pathname)?.[1];
+    const kind = (/#\/(album|song)\b/i.exec(u.hash)?.[1] ?? /^\/(album|song)\b/i.exec(u.pathname)?.[1])?.toLowerCase();
     const id = new URLSearchParams(q).get('id') ?? '';
     return kind && /^\d+$/.test(id)
-      ? meta('netease', `${kind}/${id}`, `https://music.163.com/${kind}?id=${id}`, { mediaTypeHint: 'audio' })
+      ? meta('netease', `${kind}/${id}`, `https://music.163.com/${kind}?id=${id}`, {
+          mediaTypeHint: 'audio',
+          subtypeHint: kind === 'song' ? 'music' : 'album',
+        })
       : null;
   }],
   rx(['moegirl.org.cn', 'zh.moegirl.org.cn', 'mzh.moegirl.org.cn', 'moegirl.org', 'zh.moegirl.org'], /^\/([^?#]+)/,

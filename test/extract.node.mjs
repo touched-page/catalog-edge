@@ -122,7 +122,7 @@ test('extract CORS preflight and SSRF defenses block private IPs, redirects, loo
   assert.equal((await hugeRes.json()).reason, 'body_too_large');
 });
 
-test('challenge_blocked detection never emits WAF/Cloudflare/login-wall titles and caches 5m', async t => {
+test('challenge_blocked detection never emits WAF/Cloudflare/login-wall titles and never caches errors', async t => {
   const { call, calls, cache } = setup(t, (url) => {
     if (url.pathname === '/cf-header') {
       return new Response('<html><title>Real Page?</title></html>', { status: 403, headers: { 'cf-mitigated': 'challenge' } });
@@ -151,13 +151,13 @@ test('challenge_blocked detection never emits WAF/Cloudflare/login-wall titles a
     assert.equal(body.status, 'challenge_blocked');
     assert.equal(body.candidate, undefined);
   }
-  const cacheEntry = cache.get(BASE + '/__catalog-cache/v5/extract?url=' + encodeURIComponent('https://blocked.example/cf-moment') + '&locale=zh-CN');
-  assert.equal(cacheEntry.headers.get('cache-control'), 'public, max-age=300');
+  const cacheEntry = cache.get(BASE + '/__catalog-cache/v6/extract?url=' + encodeURIComponent('https://blocked.example/cf-moment') + '&locale=zh-CN');
+  assert.equal(cacheEntry, undefined);
 
-  const hit = await (await call('/v1/extract?url=' + encodeURIComponent('https://blocked.example/cf-moment'))).json();
-  assert.equal(hit.status, 'challenge_blocked');
-  assert.equal(hit.cached, true);
-  assert.equal(calls.length, 5);
+  const retry = await (await call('/v1/extract?url=' + encodeURIComponent('https://blocked.example/cf-moment'))).json();
+  assert.equal(retry.status, 'challenge_blocked');
+  assert.equal(retry.cached, false);
+  assert.equal(calls.length, 6);
 });
 
 test('decoding GB18030/GBK/EUC-JP/Shift_JIS works cleanly for jjwxc, wenku8, and getchu', async t => {
@@ -380,7 +380,7 @@ test('Tier 1 (ranobedb, syosetsu/novel18, mangaupdates base36), Tier 3 RSS/JSON-
   assert.equal(gen.candidate.extractorVersion, 2);
   const firstSig = gen.candidate.catalogSig;
 
-  const cachedEntry = cache.get(BASE + '/__catalog-cache/v5/extract?url=' + encodeURIComponent('https://blog.example/work/1') + '&locale=zh-CN');
+  const cachedEntry = cache.get(BASE + '/__catalog-cache/v6/extract?url=' + encodeURIComponent('https://blog.example/work/1') + '&locale=zh-CN');
   assert.equal(cachedEntry.headers.get('cache-control'), 'public, max-age=10800');
   assert.equal((await cachedEntry.clone().json()).candidate.catalogSig, undefined);
   assert.equal((await cachedEntry.clone().json()).candidate.extractorVersion, 2);
@@ -527,4 +527,42 @@ test('apex douban.com/(book|movie|music)/subject/<id> canonicalizes and extracts
       'https://music.douban.com/subject/1401853/',
     ],
   );
+});
+
+test('apple music song URLs (?i=trackId and /song/trackId) extract as song/<trackId> with subtype music', async t => {
+  const { call, calls } = setup(t, (url) => {
+    if (url.hostname === 'itunes.apple.com' && url.pathname === '/lookup' && url.searchParams.get('id') === '1845819875') {
+      return Response.json({
+        results: [{
+          wrapperType: 'track',
+          kind: 'song',
+          trackId: 1845819875,
+          collectionId: 1845819682,
+          trackName: '私奔',
+          collectionName: '长安长安',
+          artistName: 'Jun Zheng',
+          releaseDate: '2007-09-20T12:00:00Z',
+          artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg',
+        }],
+      });
+    }
+    throw new Error('unexpected apple lookup: ' + url.href);
+  });
+
+  const viaQuery = await (await call('/v1/extract?url=' + encodeURIComponent('https://music.apple.com/us/album/%E7%A7%81%E5%A5%94/1845819682?i=1845819875'))).json();
+  assert.equal(viaQuery.ok, true);
+  assert.equal(viaQuery.tier, 1);
+  assert.equal(viaQuery.source.namespace, 'applemusic');
+  assert.equal(viaQuery.source.externalId, 'song/1845819875');
+  assert.equal(viaQuery.source.canonicalUrl, 'https://music.apple.com/song/1845819875');
+  assert.equal(viaQuery.candidate.title, '私奔');
+  assert.equal(viaQuery.candidate.subtype, 'music');
+  assert.equal(viaQuery.candidate.creator, 'Jun Zheng');
+  assert.equal(viaQuery.candidate.coverUrl, 'https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg');
+
+  const viaPath = await (await call('/v1/extract?url=' + encodeURIComponent('https://music.apple.com/us/song/%E7%A7%81%E5%A5%94/1845819875'))).json();
+  assert.equal(viaPath.ok, true);
+  assert.equal(viaPath.source.externalId, 'song/1845819875');
+  assert.equal(viaPath.candidate.subtype, 'music');
+  assert.equal(calls.length, 1);
 });

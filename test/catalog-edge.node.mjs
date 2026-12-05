@@ -86,7 +86,7 @@ test('stores unsigned 24h metadata, freshly signs cache hits, and never caches o
   const a = (await first.json()).candidates[0];
   assert.equal(first.headers.get('cache-control'), 'private, no-store');
   assert.deepEqual([...cache].map(([key, res]) => [key, res.headers.get('cache-control')]), [
-    [BASE + '/__catalog-cache/v5/steam?q=Game&locale=zh-CN&media=all', 'public, max-age=86400'],
+    [BASE + '/__catalog-cache/v6/steam?q=Game&locale=zh-CN&media=all', 'public, max-age=86400'],
   ]);
   const cachedResponse = [...cache.values()][0];
   assert.equal(cachedResponse.headers.get('access-control-allow-origin'), null);
@@ -190,4 +190,75 @@ test('normalizes the remaining free adapters and rejects oversized payloads', as
   const single = await (await call('/v1/fallback/search?q=test&provider=vndb')).json();
   assert.deepEqual(single.providersUsed, ['vndb']);
   assert.deepEqual(single.candidates.map(c => c.namespace), ['vndb']);
+});
+
+test('itunes fallback queries both songs and albums in parallel without country=CN and keeps externalIds disjoint', async t => {
+  const { call, calls } = setup(t, (url) => {
+    assert.equal(url.hostname, 'itunes.apple.com');
+    assert.equal(url.searchParams.get('media'), 'music');
+    assert.equal(url.searchParams.get('country'), null);
+    if (url.searchParams.get('entity') === 'song') {
+      return Response.json({
+        results: [{
+          wrapperType: 'track',
+          kind: 'song',
+          trackId: 1845819875,
+          collectionId: 1845819682,
+          trackName: '私奔',
+          collectionName: '长安长安',
+          artistName: 'Jun Zheng',
+          releaseDate: '2007-09-20T12:00:00Z',
+          artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg',
+        }],
+      });
+    }
+    if (url.searchParams.get('entity') === 'album') {
+      return Response.json({
+        results: [{
+          wrapperType: 'collection',
+          collectionId: 157888058,
+          collectionName: '私奔',
+          artistName: 'Bobby Chen',
+          releaseDate: '1991-08-14T07:00:00Z',
+          artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/y/100x100bb.jpg',
+        }],
+      });
+    }
+    throw new Error('unexpected entity ' + url.href);
+  });
+  const res = await (await call('/v1/fallback/search?q=%E7%A7%81%E5%A5%94&media=audio&providers=itunes')).json();
+  assert.deepEqual(res.providersUsed, ['itunes']);
+  assert.deepEqual(res.degradedProviders, []);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    res.candidates.map(c => ({
+      externalId: c.externalId,
+      title: c.title,
+      subtype: c.subtype,
+      creator: c.creator,
+      albumTitle: c.albumTitle,
+      canonicalUrl: c.canonicalUrl,
+      coverUrl: c.coverUrl,
+    })),
+    [
+      {
+        externalId: 'song/1845819875',
+        title: '私奔',
+        subtype: 'music',
+        creator: 'Jun Zheng',
+        albumTitle: '长安长安',
+        canonicalUrl: 'https://music.apple.com/song/1845819875',
+        coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg',
+      },
+      {
+        externalId: '157888058',
+        title: '私奔',
+        subtype: 'album',
+        creator: 'Bobby Chen',
+        albumTitle: undefined,
+        canonicalUrl: 'https://music.apple.com/album/157888058',
+        coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/y/600x600bb.jpg',
+      },
+    ],
+  );
 });

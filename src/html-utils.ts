@@ -37,12 +37,26 @@ const NAMED_ENTITIES: Record<string, string> = {
   mdash: '—', ndash: '–', hellip: '…', copy: '©', middot: '·',
   lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', tilde: '~',
   times: '×', divide: '÷', plusmn: '±', deg: '°', bull: '•',
-  yen: '¥', euro: '€', reg: '®', trade: '™',
+  yen: '¥', euro: '€', reg: '®', trade: '™', laquo: '«', raquo: '»',
+  aacute: 'á', agrave: 'à', acirc: 'â', auml: 'ä', atilde: 'ã', aring: 'å', aelig: 'æ',
+  ccedil: 'ç', eacute: 'é', egrave: 'è', ecirc: 'ê', euml: 'ë',
+  iacute: 'í', igrave: 'ì', icirc: 'î', iuml: 'ï', ntilde: 'ñ',
+  oacute: 'ó', ograve: 'ò', ocirc: 'ô', ouml: 'ö', otilde: 'õ', oslash: 'ø', oelig: 'œ',
+  uacute: 'ú', ugrave: 'ù', ucirc: 'û', uuml: 'ü', yacute: 'ý', yuml: 'ÿ', szlig: 'ß',
+};
+
+const UPPER_NAMED_ENTITIES: Record<string, string> = {
+  Aacute: 'Á', Agrave: 'À', Acirc: 'Â', Auml: 'Ä', Atilde: 'Ã', Aring: 'Å', AElig: 'Æ',
+  Ccedil: 'Ç', Eacute: 'É', Egrave: 'È', Ecirc: 'Ê', Euml: 'Ë',
+  Iacute: 'Í', Igrave: 'Ì', Icirc: 'Î', Iuml: 'Ï', Ntilde: 'Ñ',
+  Oacute: 'Ó', Ograve: 'Ò', Ocirc: 'Ô', Ouml: 'Ö', Otilde: 'Õ', Oslash: 'Ø', OElig: 'Œ',
+  Uacute: 'Ú', Ugrave: 'Ù', Ucirc: 'Û', Uuml: 'Ü', Yacute: 'Ý',
 };
 
 export function decodeEntities(str: string): string {
   if (!str || !str.includes('&')) return str;
   return str.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, code: string) => {
+    if (UPPER_NAMED_ENTITIES[code]) return UPPER_NAMED_ENTITIES[code];
     const lower = code.toLowerCase();
     if (lower.startsWith('#x')) {
       const cp = Number.parseInt(lower.slice(2), 16);
@@ -54,6 +68,14 @@ export function decodeEntities(str: string): string {
     }
     return NAMED_ENTITIES[lower] ?? match;
   });
+}
+
+export function cleanCreatorName(raw?: string | null, max = 200): string | undefined {
+  const cleaned = text(raw, max);
+  if (!cleaned) return undefined;
+  if (/^(?:https?:\/\/|www\.)/i.test(cleaned)) return undefined;
+  if (/^(?:safe|unknown|n\/a|none|null|undefined)$/i.test(cleaned)) return undefined;
+  return cleaned;
 }
 
 export function stripTags(html: string): string {

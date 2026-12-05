@@ -1,5 +1,5 @@
 import {
-  aliases, asRecord, cover, creator, id, jsonPost, localeOf, providerJson, records,
+  aliases, asRecord, cover, creator, distinctAlbumTitle, id, jsonPost, localeOf, providerJson, records,
   RESULTS_PER_PROVIDER, rows, searchUrl, stripOuterBookQuotes, text, year,
   type Candidate, type FALLBACK_PROVIDERS, type Locale, type ProviderInput,
 } from './catalog.ts';
@@ -159,10 +159,31 @@ async function vndb({ query, locale, signal }: ProviderInput): Promise<Candidate
 }
 
 async function itunes({ query, signal }: ProviderInput): Promise<Candidate[]> {
-  const data = asRecord(await providerJson(searchUrl('https://itunes.apple.com/search', {
-    term: query, entity: 'album', limit: resultCap,
-  }), signal));
-  return rows(data.results).flatMap(item => {
+  const fetchEntity = async (entity: 'song' | 'album') => {
+    const data = asRecord(await providerJson(searchUrl('https://itunes.apple.com/search', {
+      term: query, media: 'music', entity, limit: resultCap,
+    }), signal));
+    return rows(data.results);
+  };
+  const [songRes, albumRes] = await Promise.allSettled([fetchEntity('song'), fetchEntity('album')]);
+  if (songRes.status === 'rejected' && albumRes.status === 'rejected') throw songRes.reason;
+  const songs: Candidate[] = (songRes.status === 'fulfilled' ? songRes.value : []).flatMap(item => {
+    if (item.wrapperType && item.wrapperType !== 'track') return [];
+    if (item.kind && item.kind !== 'song') return [];
+    const trackId = id(item.trackId), title = text(item.trackName);
+    if (!trackId || !title) return [];
+    const art = cover(item.artworkUrl100 || item.artworkUrl60, ['.mzstatic.com']);
+    const albumTitle = distinctAlbumTitle(title, item.collectionName);
+    return [{
+      namespace: 'applemusic', externalId: `song/${trackId}`, title, altTitles: aliases([[undefined, title]]),
+      mediaType: 'audio', subtype: 'music', creator: creator([item.artistName]),
+      ...(albumTitle ? { albumTitle } : {}), releaseYear: year(item.releaseDate),
+      coverUrl: art?.replace(/\d+x\d+bb\.(jpg|png|webp)(?=$|\?)/i, '600x600bb.jpg'),
+      coverFallbackUrl: art, canonicalUrl: `https://music.apple.com/song/${trackId}`, isNsfw: false,
+    }];
+  });
+  const albums: Candidate[] = (albumRes.status === 'fulfilled' ? albumRes.value : []).flatMap(item => {
+    if (item.wrapperType && item.wrapperType !== 'collection') return [];
     const externalId = id(item.collectionId), title = text(item.collectionName);
     if (!externalId || !title) return [];
     const art = cover(item.artworkUrl100 || item.artworkUrl60, ['.mzstatic.com']);
@@ -173,6 +194,14 @@ async function itunes({ query, signal }: ProviderInput): Promise<Candidate[]> {
       coverFallbackUrl: art, canonicalUrl: `https://music.apple.com/album/${externalId}`, isNsfw: false,
     }];
   });
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  const maxLen = Math.max(songs.length, albums.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    if (songs[i] && !seen.has(songs[i].externalId)) { seen.add(songs[i].externalId); out.push(songs[i]); }
+    if (albums[i] && !seen.has(albums[i].externalId)) { seen.add(albums[i].externalId); out.push(albums[i]); }
+  }
+  return out;
 }
 
 async function googlebooks({ query, env, signal }: ProviderInput): Promise<Candidate[]> {

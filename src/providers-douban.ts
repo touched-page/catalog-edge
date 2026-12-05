@@ -66,7 +66,7 @@ function mapSuggestRow(raw: unknown, spec: DoubanEndpointSpec): Candidate | null
   if (!externalId || !title) return null;
 
   const subTitle = text(item.sub_title);
-  const creatorText = text(item.author_name || item.performer || item.sub_title, 200) || undefined;
+  const creatorText = text(item.author_name || item.performer, 200) || undefined;
   const releaseYear = year(item.year);
 
   const rawPic = cover(item.pic || item.img, DOUBAN_IMAGE_HOSTS);

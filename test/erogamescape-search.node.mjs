@@ -176,7 +176,7 @@ test('/v1/erogamescape/search ranks by dataCount, emits canonical URLs, filters 
     'game', 'visual_novel', 'Leaf', 2010, true,
   ])).digest('base64url'));
 
-  const cachedKey = BASE + '/__catalog-cache/v5/erogamescape?q=WHITE+ALBUM2&locale=zh-CN&media=all';
+  const cachedKey = BASE + '/__catalog-cache/v6/erogamescape?q=WHITE+ALBUM2&locale=zh-CN&media=all';
   assert.equal(cache.has(cachedKey), true);
   now += 605_000;
   const hit = await (await call('/v1/erogamescape/search?q=WHITE+ALBUM2', { env })).json();
