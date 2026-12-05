@@ -1,3 +1,5 @@
+import { URL_MAX_LEN } from './limits.ts';
+
 export const ADULT_SOURCE_NAMESPACES = ['erogamescape', 'fanza', 'getchu', 'dlsite', 'novel18'] as const;
 export type AdultSourceNamespace = (typeof ADULT_SOURCE_NAMESPACES)[number];
 
@@ -7,6 +9,7 @@ export const ADULT_SOURCE_HOSTS = [
   'erogamescape.dyndns.org',
   'erogamescape.org',
   'dlsite.com',
+  'dlsite.jp',
   'dmm.co.jp',
   'fanza.co.jp',
   'fanza.com',
@@ -36,6 +39,35 @@ export function isAdultSourceUrl(rawUrl?: string | null): boolean {
     void error;
     return false;
   }
+}
+
+export function stripUrlFragment(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  const hashIdx = trimmed.indexOf('#');
+  return hashIdx === -1 ? trimmed : trimmed.slice(0, hashIdx).trim();
+}
+
+export function isAllowedBaseProxyUrl(rawUrl?: string | null): boolean {
+  const trimmed = stripUrlFragment(rawUrl ?? '');
+  if (!trimmed || trimmed.length > URL_MAX_LEN) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch (error) {
+    void error;
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  if (!host || !host.includes('.')) return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return false;
+  const bareHost = host.replace(/^\[|\]$/g, '');
+  if (host.startsWith('[') || host.includes(':')) return false;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(bareHost)) return false;
+  if (/^(?:\d+|0x[0-9a-f]+)(?:\.(?:\d+|0x[0-9a-f]+))*$/i.test(bareHost)) return false;
+  if (isAdultSourceHost(host) || isAdultSourceUrl(trimmed)) return false;
+  return true;
 }
 
 function parseCleanHttpsUrl(rawUrl?: string | null): URL | null {

@@ -33,6 +33,12 @@ function rx(
 const EXACT_RULES: Array<[readonly string[], Classifier]> = [
   rx(['store.steampowered.com'], /^\/(?:agecheck\/)?app\/(\d+)/,
     m => meta('steam', m[1], `https://store.steampowered.com/app/${m[1]}/`, { mediaTypeHint: 'game' })),
+  rx(['xbox.com', 'www.xbox.com'], /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?games\/store\/(?:[^/]+\/)?([A-Za-z0-9]{12})(?:\/|$)/i,
+    m => meta('xbox', m[1].toUpperCase(), `https://www.xbox.com/games/store/_/${m[1].toUpperCase()}`, { mediaTypeHint: 'game' })),
+  rx(['apps.microsoft.com'], /^\/(?:store\/)?detail\/(?:[^/]+\/)?([A-Za-z0-9]{12})(?:\/|$)/i,
+    m => meta('xbox', m[1].toUpperCase(), `https://www.xbox.com/games/store/_/${m[1].toUpperCase()}`, { mediaTypeHint: 'game' })),
+  rx(['microsoft.com', 'www.microsoft.com'], /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?p\/[^/]+\/([A-Za-z0-9]{12})(?:\/|$)/i,
+    m => meta('xbox', m[1].toUpperCase(), `https://www.xbox.com/games/store/_/${m[1].toUpperCase()}`, { mediaTypeHint: 'game' })),
   rx(['bgm.tv', 'bangumi.tv', 'chii.in'], /^\/subject\/(\d+)/,
     m => meta('bangumi', m[1], `https://bgm.tv/subject/${m[1]}`)),
   rx(['vndb.org', 'www.vndb.org'], /^\/(v\d+)/,

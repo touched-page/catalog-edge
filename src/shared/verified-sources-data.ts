@@ -18,8 +18,8 @@ const def = (
   aliases ? { namespace, aliases, displayName, hosts, badge } : { namespace, displayName, hosts, badge };
 
 /**
- * Canonical 85 authoritative verified media catalog & store sources (218 host patterns).
- * Combines the 72 curated authoritative catalog sources and the 13 official starter pack sites.
+ * Canonical 86 authoritative verified media catalog & store sources (220 host patterns).
+ * Combines the 72 curated authoritative catalog sources and the 14 official starter pack sites.
  */
 export const AUTHORITATIVE_VERIFIED_SOURCES: readonly VerifiedSourceDefinition[] = [
   // Curated authoritative catalog & store domains (72)
@@ -104,7 +104,8 @@ export const AUTHORITATIVE_VERIFIED_SOURCES: readonly VerifiedSourceDefinition[]
   def('wikidata', 'Wikidata', ['wikidata.org', 'www.wikidata.org'], { label: 'WD', bg: '#334155', fg: '#FFFFFF', icon: 'globe' }),
   def('moegirl', 'Moegirlpedia', ['moegirl.org.cn', 'zh.moegirl.org.cn', 'mzh.moegirl.org.cn', 'moegirl.org', 'zh.moegirl.org'], { label: 'MG', bg: '#15803D', fg: '#FFFFFF', icon: 'globe' }),
 
-  // Official community starter pack sites (13)
+  // Official community starter pack sites (14)
+  def('xbox', 'Xbox', ['xbox.com', 'www.xbox.com'], { label: 'XB', bg: '#107C10', fg: '#FFFFFF', icon: 'game' }),
   def('neodb', 'NeoDB', ['neodb.social', 'www.neodb.social'], { label: 'NDB', bg: '#083B66', fg: '#FFFFFF', icon: 'globe' }),
   def('letterboxd', 'Letterboxd', ['letterboxd.com', 'www.letterboxd.com'], { label: 'LB', bg: '#14181C', fg: '#00E054', icon: 'film' }),
   def('mal', 'MyAnimeList', ['myanimelist.net', 'www.myanimelist.net'], { label: 'MAL', bg: '#2E51A2', fg: '#FFFFFF', icon: 'film' }, ['myanimelist']),

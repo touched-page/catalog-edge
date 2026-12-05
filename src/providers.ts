@@ -4,6 +4,7 @@ import {
   type Candidate, type FALLBACK_PROVIDERS, type Locale, type ProviderInput,
 } from './catalog.ts';
 import { searchNeodb } from './providers-neodb.ts';
+import { searchXbox } from './providers-xbox.ts';
 
 type LegacyProvider = (typeof FALLBACK_PROVIDERS)[number] | 'steam' | 'tmdb' | 'igdb';
 
@@ -229,5 +230,5 @@ export const PROVIDERS: Record<LegacyProvider, { media?: Candidate['mediaType'];
   steam: { media: 'game', search: steam }, tmdb: { media: 'film', search: tmdb }, igdb: { media: 'game', search: igdb },
   bangumi: { search: bangumi }, vndb: { media: 'game', search: vndb },
   itunes: { media: 'audio', search: itunes }, googlebooks: { media: 'book', search: googlebooks },
-  neodb: { search: searchNeodb },
+  neodb: { search: searchNeodb }, xbox: { media: 'game', search: searchXbox },
 };

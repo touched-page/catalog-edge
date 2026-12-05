@@ -78,6 +78,10 @@ function parseVerifiedResourceKey(rawUrl: string): string | null {
     const m = /^\/(?:agecheck\/)?app\/(\d+)(?:\/|$)/i.exec(path);
     return m ? `steam:${m[1]}` : null;
   }
+  if (host === 'xbox.com') {
+    const m = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?games\/store\/(?:[^/]+\/)?([A-Za-z0-9]{12})(?:\/|$)/i.exec(path);
+    return m ? `xbox:${m[1].toUpperCase()}` : null;
+  }
   if (host === 'musicbrainz.org') {
     const m = /^\/(release-group|release|recording)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i.exec(path);
     if (!m) return null;

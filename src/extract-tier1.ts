@@ -5,6 +5,7 @@ import {
 } from './catalog.ts';
 import { t1Apple, t1MusicBrainz, t1Netease, t1Oembed } from './extract-tier1-audio.ts';
 import { extractNeodbTier1 } from './providers-neodb.ts';
+import { extractXboxTier1 } from './providers-xbox.ts';
 import { decodeEntities, decodeHtmlBytes, normalizeCoverUrl } from './html-utils.ts';
 import { safeFetchBytes } from './ssrf.ts';
 
@@ -408,6 +409,7 @@ const TIER1_HANDLERS: Record<string, (c: Tier1Ctx) => Promise<Candidate | null>>
   tmdb: c => t1Tmdb(c.s, c.locale, c.env, c.signal), gog: c => t1Gog(c.s, c.signal),
   dlsite: c => t1Dlsite(c.s, c.rawUrl, c.signal), bgg: c => t1Bgg(c.s, c.signal),
   imdb: c => t1Imdb(c.s, c.signal), neodb: c => extractNeodbTier1(c.s, c.locale, c.signal),
+  xbox: c => extractXboxTier1(c.s, c.locale, c.signal),
 };
 
 export async function extractTier1(
