@@ -1,7 +1,7 @@
 import {
   aliases, asRecord, cover, creator, inferLocale, localeOf, providerJson, records,
   RESULTS_PER_PROVIDER, rows, searchUrl, stripOuterBookQuotes, text, year,
-  type Candidate, type ExtractSourceMeta, type Locale, type ProviderInput,
+  type Candidate, type ExtractSourceMeta, type Locale, type ProviderInput, type RawUpstreamCaptureHandler,
 } from './catalog.ts';
 
 export const XBOX_IMAGE_HOSTS = [
@@ -339,6 +339,8 @@ interface Tier1LocalizedHit {
   creatorName?: string;
   releaseYear?: number;
   covers: { coverUrl?: string; coverFallbackUrl?: string };
+  rawProduct?: Record<string, unknown>;
+  finalUrl?: string;
 }
 
 async function fetchDisplayCatalogMarket(
@@ -347,9 +349,8 @@ async function fetchDisplayCatalogMarket(
   langs: ReadonlyArray<[Locale, string]>,
   signal: AbortSignal,
 ): Promise<{ hits: Tier1LocalizedHit[]; fulfilledCount: number; firstError?: unknown }> {
-  const settled = await Promise.allSettled(
-    langs.map(([, dcLang]) => providerJson(searchUrl(DC_PRODUCTS_URL, { bigIds: bigId, market, languages: dcLang }), signal)),
-  );
+  const urls = langs.map(([, dcLang]) => searchUrl(DC_PRODUCTS_URL, { bigIds: bigId, market, languages: dcLang }));
+  const settled = await Promise.allSettled(urls.map(u => providerJson(u, signal)));
   const hits: Tier1LocalizedHit[] = [];
   let fulfilledCount = 0;
   let firstError: unknown;
@@ -377,6 +378,8 @@ async function fetchDisplayCatalogMarket(
       creatorName: creator([lp.DeveloperName]) || creator([lp.PublisherName]),
       releaseYear: xboxReleaseYear(mp?.OriginalReleaseDate),
       covers: selectDisplayCatalogCovers(lp.Images),
+      rawProduct: product,
+      finalUrl: urls[idx].href,
     });
   });
 
@@ -387,6 +390,7 @@ export async function extractXboxTier1(
   s: ExtractSourceMeta,
   locale: Locale,
   signal: AbortSignal,
+  onRaw?: RawUpstreamCaptureHandler,
 ): Promise<Candidate | null> {
   const bigId = normalizeXboxBigId(s.externalId);
   if (!bigId) return null;
@@ -434,6 +438,14 @@ export async function extractXboxTier1(
   const releaseYear = orderedForMeta.find(h => h.releaseYear !== undefined)?.releaseYear;
   const covers = orderedForMeta.find(h => h.covers.coverUrl)?.covers ?? {};
   const altTitles = aliases(hits.map(h => [h.actualLocale, h.title]));
+
+  if (onRaw && primaryHit.rawProduct) {
+    onRaw({
+      body: JSON.stringify({ Products: [primaryHit.rawProduct] }),
+      contentType: 'application/json; charset=utf-8',
+      finalUrl: primaryHit.finalUrl ?? xboxCanonicalUrl(bigId),
+    });
+  }
 
   return {
     namespace: 'xbox',

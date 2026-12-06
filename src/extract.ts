@@ -6,7 +6,7 @@ import {
 } from './shared/mirror-sources.ts';
 import {
   CATALOG_EXTRACTOR_VERSION, LOCALES, normalizeCandidateTitles, signCandidate, type Candidate, type Env, type ExtractResponse,
-  type ExtractSourceMeta, type Locale,
+  type ExtractSourceMeta, type Locale, type RawUpstreamCapture,
 } from './catalog.ts';
 import { classifySourceUrl } from './extract-source-map.ts';
 import { extractTier1 } from './extract-tier1.ts';
@@ -117,7 +117,17 @@ export async function handleExtractRequest(
     }
   }
 
-  let candidate: Candidate | null = await extractTier1(initialSource, validated.href, parsed.locale, env, AbortSignal.timeout(5000));
+  let rawCapture: RawUpstreamCapture | null = null;
+  let candidate: Candidate | null = await extractTier1(
+    initialSource,
+    validated.href,
+    parsed.locale,
+    env,
+    AbortSignal.timeout(5000),
+    capture => {
+      rawCapture = capture;
+    },
+  );
   let tier: 1 | 2 | 3 = 1;
   let source: ExtractSourceMeta = initialSource;
   let fetchedStatus = 200;
@@ -127,6 +137,7 @@ export async function handleExtractRequest(
   if (candidate && isBlockedTitle(candidate.title)) candidate = null;
 
   if (!candidate) {
+    rawCapture = null;
     let fetched;
     let usedMirror = false;
     const isQidian = initialSource.namespace === 'qidian' && /^\d+$/.test(initialSource.externalId);
@@ -198,6 +209,11 @@ export async function handleExtractRequest(
     }
 
     html = decodeHtmlBytes(fetched.bytes, fetched.headers.get('content-type') ?? '', source.defaultCharset);
+    rawCapture = {
+      body: html,
+      contentType: fetched.headers.get('content-type') || 'text/html; charset=utf-8',
+      finalUrl: fetched.url,
+    };
     if (fetched.headers.get('cf-mitigated')?.toLowerCase() === 'challenge') {
       const blockedRes: ExtractResponse = { ok: false, status: 'challenge_blocked', source, reason: 'cf_mitigated', cached: false };
       return Response.json(blockedRes, { headers });
@@ -288,6 +304,7 @@ export async function handleExtractRequest(
   if (candidate.coverUrl) candidate.coverUrl = normalizeCoverUrl(candidate.coverUrl);
   if (candidate.coverFallbackUrl) candidate.coverFallbackUrl = normalizeCoverUrl(candidate.coverFallbackUrl);
   candidate.extractorVersion = CATALOG_EXTRACTOR_VERSION;
+
 
   const unsignedRes: ExtractResponse = { ok: true, status: 'ok', candidate, source, tier, cached: false };
   cacheResult(cache, ctx, cacheKey.href, unsignedRes, OK_CACHE_CONTROL);

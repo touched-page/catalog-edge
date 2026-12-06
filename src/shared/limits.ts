@@ -24,7 +24,12 @@ export const TOPIC_DESC_MAX_LEN = TOPIC_DESC_MAX;
 export const TOPIC_CONTEXT_NOTE_MAX = 200;
 export const TOPIC_NOTE_MAX_LEN = TOPIC_CONTEXT_NOTE_MAX;
 
-export const DISPLAY_NAME_MAX = 40;
+export const HANDLE_MIN_LEN = 2;
+export const HANDLE_MAX_LEN = 16;
+export const HANDLE_RE = /^[a-z0-9_][a-z0-9_-]{1,15}$/;
+
+export const DISPLAY_NAME_MAX_WEIGHT = 16;
+export const DISPLAY_NAME_MAX = DISPLAY_NAME_MAX_WEIGHT;
 export const DISPLAY_NAME_MAX_LEN = DISPLAY_NAME_MAX;
 export const BIO_MAX = 240;
 export const BIO_MAX_LEN = BIO_MAX;

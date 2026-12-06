@@ -1,7 +1,7 @@
 import {
   aliases, asRecord, cover, creator, localeOf, providerJson, records,
   RESULTS_PER_PROVIDER, rows, searchUrl, text, year,
-  type Candidate, type ExtractSourceMeta, type Locale, type ProviderInput,
+  type Candidate, type ExtractSourceMeta, type Locale, type ProviderInput, type RawUpstreamCaptureHandler,
 } from './catalog.ts';
 
 const NEODB_EXT_ID_RE =
@@ -276,8 +276,9 @@ export async function extractNeodbTier1(
   s: ExtractSourceMeta,
   locale: Locale,
   signal: AbortSignal,
+  onRaw?: RawUpstreamCaptureHandler,
 ): Promise<Candidate | null> {
-  const item = asRecord(await providerJson(`https://neodb.social/api/${s.externalId}`, signal));
+  const item = asRecord(await providerJson(`https://neodb.social/api/${s.externalId}`, signal, undefined, onRaw));
   if (!item.uuid && !item.id && !item.title) return null;
   const normalized = normalizeNeodbItem(
     { ...item, url: item.url || `/${s.externalId}`, id: item.id || s.canonicalUrl },

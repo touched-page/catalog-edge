@@ -57,6 +57,10 @@ export interface Candidate {
   isNsfw: boolean;
   extractorVersion?: number;
   relatedSourceKeys?: string[];
+  rawBlobSha256?: string;
+  rawContentType?: string;
+  rawByteSize?: number;
+  rawFetchedAt?: string;
 }
 
 export interface SignedCandidate extends Candidate {
@@ -235,7 +239,15 @@ export function searchUrl(endpoint: string, params: Record<string, string>): URL
   return url;
 }
 
-async function readUpstreamJson(response: Response): Promise<unknown> {
+export interface RawUpstreamCapture {
+  body: string;
+  contentType: string;
+  finalUrl: string;
+}
+
+export type RawUpstreamCaptureHandler = (capture: RawUpstreamCapture) => void;
+
+async function readUpstreamJsonWithRaw(response: Response): Promise<{ data: unknown; rawText: string }> {
   const maxBytes = 512 * 1024;
   if (!response.body || Number(response.headers.get('content-length')) > maxBytes) {
     await response.body?.cancel();
@@ -248,7 +260,10 @@ async function readUpstreamJson(response: Response): Promise<unknown> {
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return JSON.parse(result + decoder.decode()) as unknown;
+      if (done) {
+        const rawText = result + decoder.decode();
+        return { data: JSON.parse(rawText) as unknown, rawText };
+      }
       size += value.byteLength;
       if (size > maxBytes) {
         await reader.cancel();
@@ -261,7 +276,12 @@ async function readUpstreamJson(response: Response): Promise<unknown> {
   }
 }
 
-export async function providerJson(url: URL | string, signal: AbortSignal, init?: RequestInit): Promise<unknown> {
+export async function providerJson(
+  url: URL | string,
+  signal: AbortSignal,
+  init?: RequestInit,
+  onRaw?: RawUpstreamCaptureHandler,
+): Promise<unknown> {
   const headers = new Headers(init?.headers);
   if (!headers.has('accept')) headers.set('accept', 'application/json');
   if (!headers.has('user-agent')) headers.set('user-agent', 'touched.page catalog-edge/1.0 (+https://touched.page)');
@@ -271,7 +291,15 @@ export async function providerJson(url: URL | string, signal: AbortSignal, init?
     await response.body?.cancel();
     throw new Error(`upstream_http_${response.status || 302}`);
   }
-  return readUpstreamJson(response);
+  const { data, rawText } = await readUpstreamJsonWithRaw(response);
+  if (onRaw) {
+    onRaw({
+      body: rawText,
+      contentType: response.headers.get('content-type') || 'application/json; charset=utf-8',
+      finalUrl: response.url || String(url),
+    });
+  }
+  return data;
 }
 
 export async function providerText(

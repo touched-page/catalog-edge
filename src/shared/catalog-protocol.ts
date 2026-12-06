@@ -47,6 +47,10 @@ export interface CatalogCanonicalCandidate {
   creator?: string | null;
   releaseYear?: number | null;
   isNsfw?: boolean;
+  rawBlobSha256?: string | null;
+  rawContentType?: string | null;
+  rawByteSize?: number | null;
+  rawFetchedAt?: string | null;
 }
 
 export function encodeBase64Url(bytes: Uint8Array): string {
@@ -150,7 +154,7 @@ export function canonicalizeCatalogCandidatePayload(
   candidate: CatalogCanonicalCandidate,
   expSec: number,
 ): string {
-  return JSON.stringify([
+  const base: unknown[] = [
     expSec,
     candidate.namespace.trim().toLowerCase(),
     candidate.externalId.trim(),
@@ -162,7 +166,17 @@ export function canonicalizeCatalogCandidatePayload(
     (candidate.creator ?? '').trim(),
     candidate.releaseYear ?? null,
     Boolean(candidate.isNsfw),
-  ]);
+  ];
+  const rawSha = (candidate.rawBlobSha256 ?? '').trim().toLowerCase();
+  if (rawSha) {
+    base.push(
+      rawSha,
+      (candidate.rawContentType ?? '').trim(),
+      candidate.rawByteSize ?? null,
+      (candidate.rawFetchedAt ?? '').trim(),
+    );
+  }
+  return JSON.stringify(base);
 }
 
 export function parseCatalogSignatureParts(

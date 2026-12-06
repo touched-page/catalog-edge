@@ -1,7 +1,7 @@
 import {
   aliases, asRecord, cover, creator, id, jsonPost, localeOf, providerJson, records,
   searchUrl, stripOuterBookQuotes, text, year,
-  type Candidate, type Env, type ExtractSourceMeta, type Locale,
+  type Candidate, type Env, type ExtractSourceMeta, type Locale, type RawUpstreamCaptureHandler,
 } from './catalog.ts';
 import { t1Apple, t1MusicBrainz, t1Netease, t1Oembed } from './extract-tier1-audio.ts';
 import { extractNeodbTier1 } from './providers-neodb.ts';
@@ -29,10 +29,10 @@ function pickLocaleTitle(locale: Locale, ja: string, en: string, def: string): s
   return locale === 'ja' ? (ja || def || en) : locale === 'en' ? (en || def || ja) : (def || en || ja);
 }
 
-async function t1Steam(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Steam(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const data = asRecord(await providerJson(searchUrl('https://store.steampowered.com/api/appdetails', {
     appids: s.externalId, l: STEAM_LANG[locale],
-  }), signal));
+  }), signal, undefined, onRaw));
   const entry = asRecord(data[s.externalId]);
   if (entry.success !== true) return null;
   const d = asRecord(entry.data);
@@ -51,8 +51,8 @@ async function t1Steam(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal
   };
 }
 
-async function t1Bangumi(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal): Promise<Candidate | null> {
-  const item = asRecord(await providerJson(`https://api.bgm.tv/v0/subjects/${s.externalId}`, signal));
+async function t1Bangumi(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
+  const item = asRecord(await providerJson(`https://api.bgm.tv/v0/subjects/${s.externalId}`, signal, undefined, onRaw));
   const type = BGM_TYPE.get(Number(item.type));
   const native = text(item.name), chinese = text(item.name_cn);
   const title = locale.startsWith('zh') ? chinese || native : native || chinese;
@@ -73,11 +73,11 @@ async function t1Bangumi(s: ExtractSourceMeta, locale: Locale, signal: AbortSign
   };
 }
 
-async function t1Vndb(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Vndb(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const data = asRecord(await providerJson('https://api.vndb.org/kana/vn', signal, jsonPost({
     filters: ['id', '=', s.externalId],
     fields: 'id,title,alttitle,titles{lang,title,main},released,image{url,sexual,violence},developers{name}',
-  })));
+  }), onRaw));
   const item = records(data.results)[0];
   if (!item) return null;
   const original = text(item.title), other = text(item.alttitle);
@@ -100,12 +100,12 @@ async function t1Vndb(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal)
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-async function t1Anilist(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Anilist(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const [kind, numId] = s.externalId.split('/');
   const data = asRecord(await providerJson('https://graphql.anilist.co', signal, {
     ...jsonPost({ query: ANILIST_BY_ID_QUERY, variables: { id: Number(numId), type: kind.toUpperCase() } }),
     headers: { 'content-type': 'application/json', 'user-agent': BROWSER_UA },
-  }));
+  }, onRaw));
   const item = asRecord(asRecord(data.data).Media);
   if (!item.id) return null;
   const titles = asRecord(item.title);
@@ -126,9 +126,9 @@ async function t1Anilist(s: ExtractSourceMeta, locale: Locale, signal: AbortSign
   };
 }
 
-async function t1Mal(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Mal(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const [kind, numId] = s.externalId.split('/');
-  const item = asRecord(asRecord(await providerJson(`https://api.jikan.moe/v4/${kind}/${numId}`, signal)).data);
+  const item = asRecord(asRecord(await providerJson(`https://api.jikan.moe/v4/${kind}/${numId}`, signal, undefined, onRaw)).data);
   if (!item.mal_id) return null;
   const defTitle = text(item.title), enTitle = text(item.title_english), jaTitle = text(item.title_japanese);
   const title = pickLocaleTitle(locale, jaTitle, enTitle, defTitle);
@@ -148,9 +148,9 @@ async function t1Mal(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal):
   };
 }
 
-async function t1Ranobedb(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Ranobedb(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const isBook = s.canonicalUrl.includes('/book/');
-  const raw = asRecord(await providerJson(`https://ranobedb.org/api/v0/${isBook ? 'book' : 'series'}/${s.externalId}`, signal));
+  const raw = asRecord(await providerJson(`https://ranobedb.org/api/v0/${isBook ? 'book' : 'series'}/${s.externalId}`, signal, undefined, onRaw));
   const item = asRecord(raw[isBook ? 'book' : 'series']).id ? asRecord(raw[isBook ? 'book' : 'series']) : raw;
   const titleEn = text(item.title), titleJa = text(item.title_orig), romaji = text(item.romaji_orig);
   const title = locale === 'ja' ? (titleJa || titleEn || romaji) : (titleEn || titleJa || romaji);
@@ -169,9 +169,9 @@ async function t1Ranobedb(s: ExtractSourceMeta, locale: Locale, signal: AbortSig
   };
 }
 
-async function t1Syosetsu(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Syosetsu(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const api = s.isAdultNamespace ? 'novel18api' : 'novelapi';
-  const raw = await providerJson(searchUrl(`https://api.syosetsu.com/${api}/api/`, { out: 'json', ncode: s.externalId, of: 't-n-w-g-f' }), signal);
+  const raw = await providerJson(searchUrl(`https://api.syosetsu.com/${api}/api/`, { out: 'json', ncode: s.externalId, of: 't-n-w-g-f' }), signal, undefined, onRaw);
   const item = Array.isArray(raw) ? asRecord(raw[1]) : {};
   const title = text(item.title);
   if (!title) return null;
@@ -182,12 +182,12 @@ async function t1Syosetsu(s: ExtractSourceMeta, signal: AbortSignal): Promise<Ca
   };
 }
 
-async function t1OpenLibrary(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
+async function t1OpenLibrary(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   let path = `/${s.canonicalUrl.includes('/books/') ? 'books' : 'works'}/${s.externalId}.json`;
-  let data = asRecord(await providerJson(`https://openlibrary.org${path}`, signal));
+  let data = asRecord(await providerJson(`https://openlibrary.org${path}`, signal, undefined, onRaw));
   if (asRecord(data.type).key === '/type/redirect' && typeof data.location === 'string' && /^\/(?:works|books)\/OL\d+[WM]$/.test(data.location)) {
     path = `${data.location}.json`;
-    data = asRecord(await providerJson(`https://openlibrary.org${path}`, signal));
+    data = asRecord(await providerJson(`https://openlibrary.org${path}`, signal, undefined, onRaw));
   }
   const title = text(data.title);
   if (!title) return null;
@@ -209,9 +209,9 @@ async function t1OpenLibrary(s: ExtractSourceMeta, signal: AbortSignal): Promise
   };
 }
 
-async function t1GoogleBooks(s: ExtractSourceMeta, env: Env, signal: AbortSignal): Promise<Candidate | null> {
+async function t1GoogleBooks(s: ExtractSourceMeta, env: Env, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const key = env.GOOGLE_BOOKS_API_KEY?.trim();
-  const item = asRecord(await providerJson(searchUrl(`https://www.googleapis.com/books/v1/volumes/${s.externalId}`, key ? { key } : {}), signal));
+  const item = asRecord(await providerJson(searchUrl(`https://www.googleapis.com/books/v1/volumes/${s.externalId}`, key ? { key } : {}), signal, undefined, onRaw));
   const info = asRecord(item.volumeInfo);
   const title = text(info.title);
   if (!title) return null;
@@ -227,12 +227,12 @@ async function t1GoogleBooks(s: ExtractSourceMeta, env: Env, signal: AbortSignal
   };
 }
 
-async function t1MangaUpdates(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
+async function t1MangaUpdates(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const numericId = /^\d+$/.test(s.externalId) ? s.externalId : String(Number.parseInt(s.externalId.toLowerCase(), 36));
   if (!/^\d+$/.test(numericId)) return null;
   const rec = asRecord(await providerJson(`https://api.mangaupdates.com/v1/series/${numericId}`, signal, {
     headers: { 'user-agent': BROWSER_UA },
-  }));
+  }, onRaw));
   const title = text(decodeEntities(typeof rec.title === 'string' ? rec.title : ''));
   if (!title) return null;
   return {
@@ -246,8 +246,8 @@ async function t1MangaUpdates(s: ExtractSourceMeta, signal: AbortSignal): Promis
   };
 }
 
-async function t1Wikidata(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal): Promise<Candidate | null> {
-  const data = asRecord(await providerJson(`https://www.wikidata.org/wiki/Special:EntityData/${s.externalId}.json`, signal));
+async function t1Wikidata(s: ExtractSourceMeta, locale: Locale, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
+  const data = asRecord(await providerJson(`https://www.wikidata.org/wiki/Special:EntityData/${s.externalId}.json`, signal, undefined, onRaw));
   const ent = asRecord(asRecord(data.entities)[s.externalId]);
   const labels = asRecord(ent.labels);
   const langKey = locale === 'zh-CN' ? 'zh-hans' : locale === 'zh-TW' ? 'zh-hant' : locale;
@@ -270,11 +270,11 @@ async function t1Wikidata(s: ExtractSourceMeta, locale: Locale, signal: AbortSig
   };
 }
 
-async function t1Wikipedia(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Wikipedia(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const idx = s.externalId.indexOf(':');
   if (idx <= 0) return null;
   const lang = s.externalId.slice(0, idx), slug = s.externalId.slice(idx + 1);
-  const data = asRecord(await providerJson(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${slug}`, signal));
+  const data = asRecord(await providerJson(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${slug}`, signal, undefined, onRaw));
   const title = text(data.title);
   if (!title) return null;
   const desc = `${String(data.description ?? '')} ${String(data.extract ?? '')}`.toLowerCase();
@@ -288,7 +288,7 @@ async function t1Wikipedia(s: ExtractSourceMeta, signal: AbortSignal): Promise<C
   };
 }
 
-async function t1Bilibili(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Bilibili(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const isMd = s.externalId.startsWith('md');
   const url = isMd
     ? searchUrl('https://api.bilibili.com/pgc/review/user', { media_id: s.externalId.slice(2) })
@@ -298,7 +298,7 @@ async function t1Bilibili(s: ExtractSourceMeta, signal: AbortSignal): Promise<Ca
       'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       referer: 'https://www.bilibili.com/',
     },
-  }));
+  }, onRaw));
   const m = isMd ? asRecord(asRecord(data.result).media) : asRecord(data.result);
   const title = text(isMd ? m.title : (m.season_title || m.title));
   if (!title) return null;
@@ -310,10 +310,10 @@ async function t1Bilibili(s: ExtractSourceMeta, signal: AbortSignal): Promise<Ca
   };
 }
 
-async function t1Tmdb(s: ExtractSourceMeta, locale: Locale, env: Env, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Tmdb(s: ExtractSourceMeta, locale: Locale, env: Env, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const token = env.TMDB_API_TOKEN?.trim();
   if (!token) return null;
-  const item = asRecord(await providerJson(searchUrl(`https://api.themoviedb.org/3/${s.externalId}`, { language: TMDB_LANG[locale] }), signal, { headers: { authorization: `Bearer ${token}` } }));
+  const item = asRecord(await providerJson(searchUrl(`https://api.themoviedb.org/3/${s.externalId}`, { language: TMDB_LANG[locale] }), signal, { headers: { authorization: `Bearer ${token}` } }, onRaw));
   const isMovie = s.externalId.startsWith('movie/');
   const original = text(isMovie ? item.original_title : item.original_name), title = text(isMovie ? item.title : item.name) || original;
   if (!title) return null;
@@ -325,10 +325,10 @@ async function t1Tmdb(s: ExtractSourceMeta, locale: Locale, env: Env, signal: Ab
   };
 }
 
-async function t1Gog(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Gog(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const data = asRecord(await providerJson(searchUrl('https://catalog.gog.com/v1/catalog', {
     limit: '4', query: `like:${s.externalId.replace(/[_-]+/g, ' ')}`, productType: 'in:game,pack',
-  }), signal));
+  }), signal, undefined, onRaw));
   const match = records(data.products).find(p => String(p.slug ?? '').toLowerCase() === s.externalId.toLowerCase());
   const title = text(match?.title);
   if (!match || !title) return null;
@@ -341,11 +341,11 @@ async function t1Gog(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candida
   };
 }
 
-async function t1Dlsite(s: ExtractSourceMeta, rawUrl: string, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Dlsite(s: ExtractSourceMeta, rawUrl: string, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const site = /\/(maniax|home|pro|books|girls|bl)\//i.exec(rawUrl)?.[1]?.toLowerCase() ?? 'maniax';
   const data = asRecord(await providerJson(searchUrl(`https://www.dlsite.com/${site}/product/info/ajax`, {
     product_id: s.externalId,
-  }), signal));
+  }), signal, undefined, onRaw));
   const item = asRecord(data[s.externalId]);
   const title = text(item.work_name);
   if (!title) return null;
@@ -359,10 +359,11 @@ async function t1Dlsite(s: ExtractSourceMeta, rawUrl: string, signal: AbortSigna
   };
 }
 
-async function t1Bgg(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
+async function t1Bgg(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
   const res = await safeFetchBytes(`https://boardgamegeek.com/xmlapi2/thing?id=${s.externalId}`, { timeoutMs: 4000, signal });
   if (res.status !== 200) return null;
   const xml = decodeHtmlBytes(res.bytes, res.headers.get('content-type') ?? '');
+  onRaw?.({ body: xml, contentType: res.headers.get('content-type') || 'application/xml; charset=utf-8', finalUrl: res.url });
   const title = text(decodeEntities(/<name\b[^>]*type=["']primary["'][^>]*value=["']([^"']+)["']/i.exec(xml)?.[1] ?? ''));
   if (!title) return null;
   const img = /<image>([^<]+)<\/image>/i.exec(xml)?.[1];
@@ -376,8 +377,8 @@ async function t1Bgg(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candida
   };
 }
 
-async function t1Imdb(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candidate | null> {
-  const data = asRecord(await providerJson(`https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(s.externalId)}.json`, signal));
+async function t1Imdb(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler): Promise<Candidate | null> {
+  const data = asRecord(await providerJson(`https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(s.externalId)}.json`, signal, undefined, onRaw));
   const item = records(data.d).find(entry => String(entry.id ?? '').toLowerCase() === s.externalId.toLowerCase());
   const title = text(item?.l);
   if (!item || !title) return null;
@@ -393,32 +394,34 @@ async function t1Imdb(s: ExtractSourceMeta, signal: AbortSignal): Promise<Candid
   };
 }
 
-type Tier1Ctx = { s: ExtractSourceMeta; rawUrl: string; locale: Locale; env: Env; signal: AbortSignal };
+type Tier1Ctx = {
+  s: ExtractSourceMeta; rawUrl: string; locale: Locale; env: Env; signal: AbortSignal; onRaw?: RawUpstreamCaptureHandler;
+};
 
 const TIER1_HANDLERS: Record<string, (c: Tier1Ctx) => Promise<Candidate | null>> = {
-  steam: c => t1Steam(c.s, c.locale, c.signal), bangumi: c => t1Bangumi(c.s, c.locale, c.signal),
-  vndb: c => t1Vndb(c.s, c.locale, c.signal), anilist: c => t1Anilist(c.s, c.locale, c.signal),
-  mal: c => t1Mal(c.s, c.locale, c.signal), ranobedb: c => t1Ranobedb(c.s, c.locale, c.signal),
-  syosetsu: c => t1Syosetsu(c.s, c.signal), openlibrary: c => t1OpenLibrary(c.s, c.signal),
-  googlebooks: c => t1GoogleBooks(c.s, c.env, c.signal), mangaupdates: c => t1MangaUpdates(c.s, c.signal),
-  applemusic: c => t1Apple(c.s, c.signal), applepodcasts: c => t1Apple(c.s, c.signal),
-  musicbrainz: c => t1MusicBrainz(c.s, c.signal), netease: c => t1Netease(c.s, c.signal),
-  spotify: c => t1Oembed(c.s, c.signal),
-  youtubemusic: c => t1Oembed(c.s, c.signal), wikidata: c => t1Wikidata(c.s, c.locale, c.signal),
-  wikipedia: c => t1Wikipedia(c.s, c.signal), bilibili: c => t1Bilibili(c.s, c.signal),
-  tmdb: c => t1Tmdb(c.s, c.locale, c.env, c.signal), gog: c => t1Gog(c.s, c.signal),
-  dlsite: c => t1Dlsite(c.s, c.rawUrl, c.signal), bgg: c => t1Bgg(c.s, c.signal),
-  imdb: c => t1Imdb(c.s, c.signal), neodb: c => extractNeodbTier1(c.s, c.locale, c.signal),
-  xbox: c => extractXboxTier1(c.s, c.locale, c.signal),
+  steam: c => t1Steam(c.s, c.locale, c.signal, c.onRaw), bangumi: c => t1Bangumi(c.s, c.locale, c.signal, c.onRaw),
+  vndb: c => t1Vndb(c.s, c.locale, c.signal, c.onRaw), anilist: c => t1Anilist(c.s, c.locale, c.signal, c.onRaw),
+  mal: c => t1Mal(c.s, c.locale, c.signal, c.onRaw), ranobedb: c => t1Ranobedb(c.s, c.locale, c.signal, c.onRaw),
+  syosetsu: c => t1Syosetsu(c.s, c.signal, c.onRaw), openlibrary: c => t1OpenLibrary(c.s, c.signal, c.onRaw),
+  googlebooks: c => t1GoogleBooks(c.s, c.env, c.signal, c.onRaw), mangaupdates: c => t1MangaUpdates(c.s, c.signal, c.onRaw),
+  applemusic: c => t1Apple(c.s, c.signal, c.onRaw), applepodcasts: c => t1Apple(c.s, c.signal, c.onRaw),
+  musicbrainz: c => t1MusicBrainz(c.s, c.signal, c.onRaw), netease: c => t1Netease(c.s, c.signal, c.onRaw),
+  spotify: c => t1Oembed(c.s, c.signal, c.onRaw),
+  youtubemusic: c => t1Oembed(c.s, c.signal, c.onRaw), wikidata: c => t1Wikidata(c.s, c.locale, c.signal, c.onRaw),
+  wikipedia: c => t1Wikipedia(c.s, c.signal, c.onRaw), bilibili: c => t1Bilibili(c.s, c.signal, c.onRaw),
+  tmdb: c => t1Tmdb(c.s, c.locale, c.env, c.signal, c.onRaw), gog: c => t1Gog(c.s, c.signal, c.onRaw),
+  dlsite: c => t1Dlsite(c.s, c.rawUrl, c.signal, c.onRaw), bgg: c => t1Bgg(c.s, c.signal, c.onRaw),
+  imdb: c => t1Imdb(c.s, c.signal, c.onRaw), neodb: c => extractNeodbTier1(c.s, c.locale, c.signal, c.onRaw),
+  xbox: c => extractXboxTier1(c.s, c.locale, c.signal, c.onRaw),
 };
 
 export async function extractTier1(
-  s: ExtractSourceMeta, rawUrl: string, locale: Locale, env: Env, signal: AbortSignal,
+  s: ExtractSourceMeta, rawUrl: string, locale: Locale, env: Env, signal: AbortSignal, onRaw?: RawUpstreamCaptureHandler,
 ): Promise<Candidate | null> {
   const fn = TIER1_HANDLERS[s.namespace];
   if (!fn) return null;
   try {
-    return await fn({ s, rawUrl, locale, env, signal });
+    return await fn({ s, rawUrl, locale, env, signal, onRaw });
   } catch (error) {
     console.warn(`[catalog-edge] Tier1 ${s.namespace} fallback to HTML:`, error instanceof Error ? error.message : String(error));
     return null;
