@@ -389,3 +389,58 @@ test('runs auth check strictly BEFORE caches.default, method checks, and query v
   assert.equal((await call('/v1/extract', { method: 'DELETE', env })).status, 401);
   assert.equal(calls.length, upstreamBeforeUnauth);
 });
+
+test('supports comma-separated ALLOWED_ORIGINS including https://dev.touched.page while blocking forged origins', async t => {
+  const { call } = setup(t);
+  const secret = 'dev-origin-hmac-secret';
+  const env = {
+    ALLOWED_ORIGINS: 'https://touched.page,https://dev.touched.page',
+    CATALOG_EDGE_HMAC_SECRET: secret,
+  };
+  const nowSec = Math.floor(Date.now() / 1000);
+  const token = signSessionToken({ v: 1, sub: 'u_dev', iat: nowSec, exp: nowSec + 300 }, secret);
+  const devOrigin = 'https://dev.touched.page';
+
+  // Allowed dev origin with valid HMAC session token -> 200 + reflected ACAO
+  const okDev = await call(STEAM, {
+    origin: devOrigin,
+    env,
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(okDev.status, 200);
+  assert.equal(okDev.headers.get('access-control-allow-origin'), devOrigin);
+
+  // Allowed dev origin OPTIONS preflight -> 204 + reflected ACAO
+  const preDev = await call(STEAM, {
+    origin: devOrigin,
+    method: 'OPTIONS',
+    env,
+    headers: {
+      'access-control-request-method': 'GET',
+      'access-control-request-headers': 'Authorization',
+    },
+  });
+  assert.equal(preDev.status, 204);
+  assert.equal(preDev.headers.get('access-control-allow-origin'), devOrigin);
+
+  // Allowed dev origin without credentials -> 401 unauthorized
+  const unauthDev = await call(STEAM, { origin: devOrigin, env });
+  assert.equal(unauthDev.status, 401);
+  assert.deepEqual(await unauthDev.json(), { error: 'unauthorized' });
+
+  // Forged origins even with valid credentials -> 403 without ACAO
+  for (const badOrigin of [
+    'https://evil.example',
+    'https://dev.touched.page.evil.example',
+    'http://dev.touched.page',
+  ]) {
+    const blocked = await call(STEAM, {
+      origin: badOrigin,
+      env,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(blocked.status, 403);
+    assert.deepEqual(await blocked.json(), { error: 'origin_not_allowed' });
+    assert.equal(blocked.headers.get('access-control-allow-origin'), null);
+  }
+});
