@@ -1,3 +1,4 @@
+import { sanitizeCreatorText } from './shared/creator-sanitize.ts';
 import { findMirrorSearchUrlForNamespace } from './shared/mirror-sources.ts';
 import {
   aliases, CATALOG_EXTRACTOR_VERSION, cover, id, providerText, RESULTS_PER_PROVIDER, text, year,
@@ -106,7 +107,7 @@ export async function searchErogamescape({ query, signal }: ProviderInput): Prom
 
     let creatorName: string | undefined;
     for (const bm of row.matchAll(BRAND_LINK_RE)) {
-      const brandText = text(stripTags(bm[1]), 200);
+      const brandText = sanitizeCreatorText(stripTags(bm[1]), 200);
       if (brandText) {
         creatorName = brandText;
         break;

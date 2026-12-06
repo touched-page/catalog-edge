@@ -1,3 +1,4 @@
+import { sanitizeCreatorText } from './shared/creator-sanitize.ts';
 import {
   findMirrorFallbackForSource,
   findMirrorRuleByHost,
@@ -23,7 +24,7 @@ const OK_CACHE_CONTROL = 'public, max-age=10800';
 const MAX_POST_BYTES = 4096;
 const EROGAMESCAPE_OFFICIAL_TIMEOUT_MS = 3500;
 const EROGAMESCAPE_MIRROR_FALLBACK_TIMEOUT_MS = 5500;
-const NO_TIER3_FALLBACK_NAMESPACES = new Set(['erogamescape', 'amazon', 'bnf', 'sfacg']);
+const NO_TIER3_FALLBACK_NAMESPACES = new Set(['erogamescape', 'amazon', 'bnf', 'sfacg', 'spotify']);
 
 async function parseExtractInput(request: Request, url: URL): Promise<{ url: string; locale: Locale } | { error: string; status: number }> {
   if (request.method === 'GET') {
@@ -107,7 +108,15 @@ export async function handleExtractRequest(
       if (hit?.ok) {
         const cachedPayload = await hit.json() as ExtractResponse;
         if (cachedPayload.ok) {
-          const cleanCached = normalizeCandidateTitles(cachedPayload.candidate);
+          let cleanCached = normalizeCandidateTitles(cachedPayload.candidate);
+          if (cleanCached.creator !== undefined) {
+            const cleanCreator = sanitizeCreatorText(cleanCached.creator, 200);
+            if (cleanCreator) cleanCached = { ...cleanCached, creator: cleanCreator };
+            else {
+              const { creator: _dropped, ...rest } = cleanCached;
+              cleanCached = rest;
+            }
+          }
           const candidate = secret ? await signCandidate(cleanCached, secret) : cleanCached;
           return Response.json({ ...cachedPayload, candidate, cached: true } satisfies ExtractResponse, { headers });
         }
@@ -300,6 +309,14 @@ export async function handleExtractRequest(
     };
   }
   candidate = normalizeCandidateTitles(candidate);
+  if (candidate.creator !== undefined) {
+    const cleanCreator = sanitizeCreatorText(candidate.creator, 200);
+    if (cleanCreator) candidate = { ...candidate, creator: cleanCreator };
+    else {
+      const { creator: _dropped, ...rest } = candidate;
+      candidate = rest;
+    }
+  }
   if (source.isAdultNamespace) candidate.isNsfw = true;
   if (candidate.coverUrl) candidate.coverUrl = normalizeCoverUrl(candidate.coverUrl);
   if (candidate.coverFallbackUrl) candidate.coverFallbackUrl = normalizeCoverUrl(candidate.coverFallbackUrl);

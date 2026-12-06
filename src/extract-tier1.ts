@@ -1,3 +1,4 @@
+import { sanitizeCreatorText } from './shared/creator-sanitize.ts';
 import {
   aliases, asRecord, cover, creator, id, jsonPost, localeOf, providerJson, records,
   searchUrl, stripOuterBookQuotes, text, year,
@@ -60,7 +61,7 @@ async function t1Bangumi(s: ExtractSourceMeta, locale: Locale, signal: AbortSign
   const images = asRecord(item.images);
   const hosts = ['bgm.tv', '.bgm.tv', '.chii.in'];
   const infoEntry = records(item.infobox).find(e => /^(?:作者|导演|监督|开发|原作)$/u.test(text(e.key)));
-  const infoVal = typeof infoEntry?.value === 'string' ? text(infoEntry.value, 160) : undefined;
+  const infoVal = typeof infoEntry?.value === 'string' ? sanitizeCreatorText(infoEntry.value, 160) : undefined;
   return {
     namespace: 'bangumi', externalId: s.externalId, title, ...type,
     altTitles: aliases([['zh-CN', chinese], [undefined, native]]),
@@ -177,7 +178,7 @@ async function t1Syosetsu(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: Raw
   if (!title) return null;
   return {
     namespace: 'syosetsu', externalId: s.externalId, title, altTitles: aliases([['ja', title]]),
-    mediaType: 'book', subtype: 'web_novel', creator: text(item.writer, 200) || undefined,
+    mediaType: 'book', subtype: 'web_novel', creator: sanitizeCreatorText(item.writer, 200),
     releaseYear: year(item.general_firstup), canonicalUrl: s.canonicalUrl, isNsfw: Boolean(s.isAdultNamespace),
   };
 }
@@ -197,7 +198,7 @@ async function t1OpenLibrary(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: 
   if (authorKey && /^\/authors\/OL\d+A$/i.test(authorKey)) {
     try {
       const aData = asRecord(await providerJson(`https://openlibrary.org${authorKey}.json`, AbortSignal.timeout(1800)));
-      creatorName = text(aData.name, 200) || undefined;
+      creatorName = sanitizeCreatorText(aData.name, 200);
     } catch (error) {
       console.warn('[catalog-edge] OpenLibrary author lookup skipped:', error instanceof Error ? error.message : String(error));
     }
@@ -352,7 +353,7 @@ async function t1Dlsite(s: ExtractSourceMeta, rawUrl: string, signal: AbortSigna
   const mediaType: Candidate['mediaType'] = /SOU|voice|audio/i.test(String(item.work_type ?? '')) ? 'audio' : 'game';
   return {
     namespace: 'dlsite', externalId: s.externalId, title, altTitles: aliases([['ja', title]]),
-    mediaType, creator: text(item.maker_name, 200) || undefined,
+    mediaType, creator: sanitizeCreatorText(item.maker_name, 200),
     releaseYear: year(item.regist_date),
     coverUrl: normalizeCoverUrl(typeof item.work_image === 'string' ? item.work_image : undefined),
     canonicalUrl: s.canonicalUrl, isNsfw: true,
@@ -387,7 +388,7 @@ async function t1Imdb(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: RawUpst
     namespace: 'imdb', externalId: s.externalId, title, altTitles: aliases([[undefined, title]]),
     mediaType: qid === 'videoGame' ? 'game' : 'film',
     subtype: qid.startsWith('tv') ? 'tv' : qid === 'videoGame' ? undefined : 'movie',
-    creator: text(item.s, 200) || undefined,
+    creator: sanitizeCreatorText(item.s, 200),
     releaseYear: year(item.y),
     coverUrl: cover(asRecord(item.i).imageUrl, ['.media-amazon.com', 'm.media-amazon.com']),
     canonicalUrl: s.canonicalUrl, isNsfw: false,

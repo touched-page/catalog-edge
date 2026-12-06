@@ -1,3 +1,4 @@
+import { sanitizeCreatorText } from './shared/creator-sanitize.ts';
 import { verifyCatalogEdgeAuth } from './auth.ts';
 import {
   FALLBACK_PROVIDERS, KEYLESS_PROVIDERS, LOCALES, MEDIA, normalizeCandidateTitles, RESULTS_PER_PROVIDER, signCandidates,
@@ -144,6 +145,15 @@ function providerEnabled(provider: Provider, env: Env): boolean {
   return true;
 }
 
+function sanitizeCandidate(candidate: Candidate): Candidate {
+  const normalized = normalizeCandidateTitles(candidate);
+  if (normalized.creator === undefined) return normalized;
+  const cleanCreator = sanitizeCreatorText(normalized.creator, 200);
+  if (cleanCreator) return cleanCreator === normalized.creator ? normalized : { ...normalized, creator: cleanCreator };
+  const { creator: _dropped, ...rest } = normalized;
+  return rest;
+}
+
 async function fetchCandidates(origin: string, provider: Provider, query: Query, env: Env, ctx: ExecutionContext) {
   // Dedicated versioned key uses only normalized public fields; never clone incoming headers.
   const key = new URL('/__catalog-cache/v6/' + provider, origin);
@@ -153,7 +163,7 @@ async function fetchCandidates(origin: string, provider: Provider, query: Query,
     try {
       const hit = await cache.match(key.href);
       if (hit?.ok) {
-        const cachedCandidates = (await hit.json() as Candidate[]).map(normalizeCandidateTitles);
+        const cachedCandidates = (await hit.json() as Candidate[]).map(sanitizeCandidate);
         return { candidates: cachedCandidates, cached: true };
       }
     } catch (error) {
@@ -162,7 +172,7 @@ async function fetchCandidates(origin: string, provider: Provider, query: Query,
   }
   const candidates = (await getProviderEntry(provider).search({
     query: query.query, media: query.media, locale: query.locale, env, signal: AbortSignal.timeout(7500),
-  })).slice(0, RESULTS_PER_PROVIDER).map(normalizeCandidateTitles);
+  })).slice(0, RESULTS_PER_PROVIDER).map(sanitizeCandidate);
   if (cache) {
     const entry = Response.json(candidates, { headers: { 'Cache-Control': CACHE_CONTROL } });
     ctx.waitUntil(cache.put(key.href, entry).catch(err => {

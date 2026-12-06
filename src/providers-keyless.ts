@@ -1,3 +1,4 @@
+import { sanitizeCreatorText } from './shared/creator-sanitize.ts';
 import {
   aliases, asRecord, cover, creator, id, jsonPost, localeOf, providerJson, records,
   RESULTS_PER_PROVIDER, rows, searchUrl, text, year,
@@ -67,7 +68,7 @@ async function syosetsu({ query, signal }: ProviderInput): Promise<Candidate[]> 
     return [{
       namespace: 'syosetsu', externalId, title, altTitles: aliases([['ja', title]]),
       mediaType: 'book', subtype: 'web_novel',
-      creator: text(item.writer, 200) || undefined,
+      creator: sanitizeCreatorText(item.writer, 200),
       releaseYear: year(item.general_firstup),
       canonicalUrl: `https://ncode.syosetsu.com/${externalId}/`,
       isNsfw: false,
@@ -178,7 +179,7 @@ async function imdb({ query, signal }: ProviderInput): Promise<Candidate[]> {
     return [{
       namespace: 'imdb', externalId, title, altTitles: aliases([[undefined, title]]),
       mediaType: 'film', subtype: qid.startsWith('tv') ? 'tv' : 'movie',
-      creator: text(item.s, 200) || undefined,
+      creator: sanitizeCreatorText(item.s, 200),
       releaseYear: year(item.y),
       coverUrl: cover(asRecord(item.i).imageUrl, ['.media-amazon.com', 'm.media-amazon.com']),
       canonicalUrl: `https://www.imdb.com/title/${externalId}/`,

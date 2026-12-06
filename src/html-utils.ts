@@ -1,3 +1,4 @@
+import { sanitizeCreatorText } from './shared/creator-sanitize.ts';
 import { aliases, asRecord, creator, inferLocale, stripOuterBookQuotes, text, year, type Candidate } from './catalog.ts';
 import { validateExternalUrl } from './ssrf.ts';
 
@@ -71,11 +72,7 @@ export function decodeEntities(str: string): string {
 }
 
 export function cleanCreatorName(raw?: string | null, max = 200): string | undefined {
-  const cleaned = text(raw, max);
-  if (!cleaned) return undefined;
-  if (/^(?:https?:\/\/|www\.)/i.test(cleaned)) return undefined;
-  if (/^(?:safe|unknown|n\/a|none|null|undefined)$/i.test(cleaned)) return undefined;
-  return cleaned;
+  return sanitizeCreatorText(raw, max);
 }
 
 export function stripTags(html: string): string {
@@ -112,6 +109,27 @@ export function extractMetaTags(html: string): Map<string, string> {
     }
   }
   return map;
+}
+
+export function extractMetaTagValues(html: string, targetKey: string): string[] {
+  const target = targetKey.trim().toLowerCase();
+  const values: string[] = [];
+  const seen = new Set<string>();
+  const metaRe = /<meta\b([^>]*?)>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = metaRe.exec(html)) !== null) {
+    const attrs = parseTagAttrs(m[1]);
+    const content = decodeEntities(attrs.content ?? '').replace(/\s+/g, ' ').trim();
+    if (!content) continue;
+    const matches = ['property', 'name', 'itemprop'].some(
+      attrName => attrs[attrName]?.trim().toLowerCase() === target,
+    );
+    if (matches && !seen.has(content.toLowerCase())) {
+      seen.add(content.toLowerCase());
+      values.push(content);
+    }
+  }
+  return values;
 }
 
 export function extractCanonicalHref(html: string, baseUrl: string): string | undefined {
@@ -197,12 +215,12 @@ export function parsePodcastRss(xml: string, feedUrl: string): Candidate | null 
   const title = text(xmlTagText(head, 'title'));
   if (!title) return null;
 
-  const creatorName = text(
+  const creatorName = cleanCreatorName(
     xmlTagText(head, 'itunes:author') ||
       xmlTagText(head, 'googleplay:author') ||
       xmlTagText(head, 'author'),
     200,
-  ) || undefined;
+  );
 
   const itunesImg = /<itunes:image\b([^>]*)>/i.exec(head);
   const itunesImgHref = itunesImg ? parseTagAttrs(itunesImg[1]).href : undefined;

@@ -12,6 +12,7 @@ import {
   firstHtmlAttr, firstHtmlText, jsonLdImage, jsonLdNames, normalizeCoverUrl,
   parsePodcastRss, pickJsonLd,
 } from './html-utils.ts';
+import { cleanSpotifyTitle, extractSpotifyHtmlDetails, SPOTIFY_TITLE_SUFFIXES } from './spotify-meta.ts';
 
 export const MEDIA_TIER2_NAMESPACES = new Set([
   'erogamescape', '2dfan', 'getchu', 'fanza', 'dlsite',
@@ -48,6 +49,7 @@ const MEDIA_SUFFIXES: Record<string, RegExp[]> = {
     /\s+by\s+.+?\s+on\s+Apple\s+Music.*$/i,
     /\s*[-–—]\s*Apple\s+Music.*$/i,
   ],
+  spotify: [...SPOTIFY_TITLE_SUFFIXES],
 };
 
 function schemaMediaType(ld: Record<string, unknown> | undefined, ogType: string): Pick<Candidate, 'mediaType' | 'subtype'> {
@@ -97,13 +99,13 @@ function extractErogamescape(html: string, s: ExtractSourceMeta, meta: Map<strin
   ]) || meta.get('og:title') || extractTitleTag(html);
   const title = cleanTitle(rawTitle, MEDIA_SUFFIXES.erogamescape);
   if (!title || /^erogamescape(?:\s*[-－–—]\s*エロゲー批評空間)?$/i.test(title)) return null;
-  const brand = firstHtmlText(html, [
+  const brand = cleanCreatorName(firstHtmlText(html, [
     /<tr\b[^>]*id=["']brand["'][^>]*>[\s\S]*?<a\b[^>]*>([\s\S]*?)<\/a>/i,
     /<tr\b[^>]*id=["']brand["'][^>]*>[\s\S]*?<th[^>]*>[\s\S]*?<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/i,
     /<tr\b[^>]*id=["']brand["'][^>]*>\s*<td[^>]*>[\s\S]*?<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>/i,
     /<tr\b[^>]*id=["']brand["'][^>]*>[\s\S]*?<td[^>]*>([\s\S]*?)<\/td>/i,
     /<tr\b[^>]*id=["']brand["'][^>]*>([\s\S]*?)<\/tr>/i,
-  ]) || undefined;
+  ]), 200);
   const sell = firstHtmlText(html, [
     /<tr\b[^>]*id=["']sellday["'][^>]*>[\s\S]*?<td[^>]*>([\s\S]*?)<\/td>/i,
     /<tr\b[^>]*id=["']sellday["'][^>]*>([\s\S]*?)<\/tr>/i,
@@ -141,9 +143,9 @@ function extract2dfan(html: string, s: ExtractSourceMeta, meta: Map<string, stri
   const rawTitle = firstHtmlText(html, [/<h1\b[^>]*>([\s\S]*?)<\/h1>/i]) || meta.get('og:title') || extractTitleTag(html);
   const title = cleanTitle(rawTitle, MEDIA_SUFFIXES['2dfan']);
   if (!title) return null;
-  const creatorName = firstHtmlText(html, [
+  const creatorName = cleanCreatorName(firstHtmlText(html, [
     /(?:品牌|制作商|开发商)[:：]?\s*(?:<\/[^>]+>\s*)*(?:<a[^>]*>)?([^<\n\r]+)/i,
-  ]) || undefined;
+  ]), 200);
   const releaseYear = year(firstHtmlText(html, [/(?:发售日期|发行日期)[:：]?\s*([^<\n\r]+)/i]));
   const coverUrl = normalizeCoverUrl(
     firstHtmlAttr(html, [/<div\b[^>]*class=["'][^"']*subject-cover[^"']*["'][^>]*>[\s\S]*?<img\b[^>]*src=["']([^"']+)["']/i])
@@ -166,7 +168,10 @@ function extractGetchu(html: string, s: ExtractSourceMeta, meta: Map<string, str
   const rawTitle = h1Match ? h1Match[1].replace(/<span\b[\s\S]*?<\/span>/gi, '') : (meta.get('og:title') || extractTitleTag(html));
   const title = cleanTitle(rawTitle.replace(/<[^>]+>/g, ' '), MEDIA_SUFFIXES.getchu);
   if (!title) return null;
-  const creatorName = firstHtmlText(html, [/<a\b[^>]*id=["']brandsite["'][^>]*>([\s\S]*?)<\/a>/i]) || undefined;
+  const creatorName = cleanCreatorName(
+    firstHtmlText(html, [/<a\b[^>]*id=["']brandsite["'][^>]*>([\s\S]*?)<\/a>/i]),
+    200,
+  );
   const releaseYear = year(firstHtmlText(html, [/(?:発売日|发售日)[:：]?\s*(?:<[^>]*>)*([^<\n\r]+)/i]));
   const coverUrl = normalizeCoverUrl(
     meta.get('og:image') || firstHtmlAttr(html, [
@@ -197,7 +202,7 @@ function extractXiaoyuzhou(html: string, s: ExtractSourceMeta, meta: Map<string,
       const pod = asRecord(pp.podcast || asRecord(pp.episode).podcast);
       const ep = asRecord(pp.episode);
       title = text(ep.title || pod.title);
-      creatorName = text(pod.author || ep.author, 200) || undefined;
+      creatorName = cleanCreatorName(typeof pod.author === 'string' ? pod.author : typeof ep.author === 'string' ? ep.author : undefined, 200);
       coverUrl = normalizeCoverUrl(text(asRecord(ep.image || pod.image).picUrl || pod.image, 2048), baseUrl);
       releaseYear = year(ep.pubDate || pod.latestEpisodePubDate);
     } catch (error) {
@@ -206,7 +211,7 @@ function extractXiaoyuzhou(html: string, s: ExtractSourceMeta, meta: Map<string,
   }
   title = title || cleanTitle(text(ld?.name) || meta.get('og:title') || extractTitleTag(html), MEDIA_SUFFIXES.xiaoyuzhou);
   if (!title) return null;
-  creatorName = creatorName || jsonLdNames(ld?.author ?? ld?.creator) || text(meta.get('author') || '', 200) || undefined;
+  creatorName = creatorName || cleanCreatorName(jsonLdNames(ld?.author ?? ld?.creator)) || cleanCreatorName(meta.get('author'), 200);
   coverUrl = coverUrl || jsonLdImage(ld?.image, baseUrl) || normalizeCoverUrl(meta.get('og:image'), baseUrl);
   releaseYear = releaseYear || year(ld?.datePublished);
   return {
@@ -216,6 +221,53 @@ function extractXiaoyuzhou(html: string, s: ExtractSourceMeta, meta: Map<string,
     ...(releaseYear ? { releaseYear } : {}),
     ...(coverUrl ? { coverUrl } : {}),
     canonicalUrl: s.canonicalUrl, isNsfw: false,
+  };
+}
+
+function extractSpotifyTier2(
+  html: string,
+  s: ExtractSourceMeta,
+  meta: Map<string, string>,
+  ld: Record<string, unknown> | undefined,
+  baseUrl: string,
+): Candidate | null {
+  const initialDetails = extractSpotifyHtmlDetails(html, meta, undefined, baseUrl);
+  const title =
+    cleanSpotifyTitle(meta.get('og:title') || '')
+    || cleanSpotifyTitle(meta.get('twitter:title') || '')
+    || cleanSpotifyTitle(text(ld?.name || ld?.headline))
+    || cleanSpotifyTitle(extractTitleTag(html))
+    || cleanSpotifyTitle(firstHtmlText(html, [/<h1\b[^>]*>([\s\S]*?)<\/h1>/i]))
+    || initialDetails.title
+    || '';
+  if (!title) return null;
+
+  const details = extractSpotifyHtmlDetails(html, meta, title, baseUrl);
+  const creatorName =
+    details.creator
+    || cleanCreatorName(jsonLdNames(ld?.byArtist ?? ld?.author ?? ld?.creator));
+  const releaseYear =
+    details.releaseYear
+    ?? year(ld?.datePublished || ld?.releaseDate || ld?.startDate || meta.get('music:release_date') || meta.get('og:release_date'));
+  const coverUrl =
+    details.coverUrl
+    || jsonLdImage(ld?.image, baseUrl)
+    || normalizeCoverUrl(meta.get('og:image') || meta.get('twitter:image'), baseUrl);
+  const albumTitle = s.subtypeHint !== 'album' && s.subtypeHint !== 'podcast' ? details.albumTitle : undefined;
+
+  return {
+    namespace: s.namespace,
+    externalId: s.externalId,
+    title,
+    altTitles: aliases([[inferLocale(title), title]]),
+    mediaType: s.mediaTypeHint ?? 'audio',
+    ...(s.subtypeHint ? { subtype: s.subtypeHint } : {}),
+    ...(creatorName ? { creator: creatorName } : {}),
+    ...(albumTitle ? { albumTitle } : {}),
+    ...(releaseYear ? { releaseYear } : {}),
+    ...(coverUrl ? { coverUrl } : {}),
+    canonicalUrl: s.canonicalUrl,
+    isNsfw: Boolean(s.isAdultNamespace),
   };
 }
 
@@ -231,6 +283,7 @@ export function extractTier2Media(s: ExtractSourceMeta, html: string, baseUrl: s
     'PodcastSeries', 'PodcastEpisode', 'Product', 'CreativeWork',
   ]);
   if (s.namespace === 'xiaoyuzhou') return extractXiaoyuzhou(html, s, meta, ld, baseUrl);
+  if (s.namespace === 'spotify') return extractSpotifyTier2(html, s, meta, ld, baseUrl);
 
   const suffixes = MEDIA_SUFFIXES[s.namespace] ?? [];
   const rawTitle = firstHtmlText(html, [
@@ -244,7 +297,9 @@ export function extractTier2Media(s: ExtractSourceMeta, html: string, baseUrl: s
   if (!title) return null;
 
   let creatorName = cleanCreatorName(jsonLdNames(ld?.director ?? ld?.byArtist ?? ld?.author ?? ld?.creator ?? ld?.brand))
-    || cleanCreatorName(meta.get('music:musician') || meta.get('author'))
+    || cleanCreatorName(meta.get('music:musician_description'))
+    || cleanCreatorName(meta.get('music:musician'))
+    || cleanCreatorName(meta.get('author'))
     || cleanCreatorName(firstHtmlText(html, [
       /<a\b[^>]*itemprop=["']byArtist["'][^>]*>([\s\S]*?)<\/a>/i,
       /<a\b[^>]*class=["'][^"']*artist[^"']*["'][^>]*>([\s\S]*?)<\/a>/i,
@@ -261,7 +316,8 @@ export function extractTier2Media(s: ExtractSourceMeta, html: string, baseUrl: s
     if (amArtist) creatorName = cleanCreatorName(amArtist);
   }
 
-  const releaseYear = year(ld?.datePublished || ld?.releaseDate || ld?.startDate || meta.get('video:release_date') || meta.get('og:release_date')
+  const releaseYear = year(ld?.datePublished || ld?.releaseDate || ld?.startDate
+    || meta.get('music:release_date') || meta.get('video:release_date') || meta.get('og:release_date')
     || firstHtmlText(html, [/(?:発売日|配信開始日|Released|Release Date)[:：]?\s*([^<\n\r]+)/i]));
   const coverUrl = jsonLdImage(ld?.image, baseUrl) || normalizeCoverUrl(meta.get('og:image') || meta.get('twitter:image'), baseUrl);
   const inferred = s.mediaTypeHint ? { mediaType: s.mediaTypeHint, subtype: s.subtypeHint } : schemaMediaType(ld, meta.get('og:type') ?? '');
@@ -271,7 +327,7 @@ export function extractTier2Media(s: ExtractSourceMeta, html: string, baseUrl: s
     altTitles: aliases([[inferLocale(title), title]]),
     mediaType: inferred.mediaType,
     ...(inferred.subtype ? { subtype: inferred.subtype } : {}),
-    ...(creatorName ? { creator: text(creatorName, 200) } : {}),
+    ...(creatorName ? { creator: creatorName } : {}),
     ...(releaseYear ? { releaseYear } : {}),
     ...(coverUrl ? { coverUrl } : {}),
     canonicalUrl: s.canonicalUrl,
@@ -302,8 +358,12 @@ export function extractGenericHtmlOrRss(
 
   const inferred = s.mediaTypeHint ? { mediaType: s.mediaTypeHint, subtype: s.subtypeHint } : schemaMediaType(ld, meta.get('og:type') ?? '');
   const creatorName = cleanCreatorName(jsonLdNames(ld?.author ?? ld?.director ?? ld?.byArtist ?? ld?.creator))
-    || cleanCreatorName(meta.get('book:author') || meta.get('author') || meta.get('music:musician'));
-  const releaseYear = year(ld?.datePublished || ld?.releaseDate || ld?.startDate || meta.get('book:release_date') || meta.get('video:release_date'));
+    || cleanCreatorName(meta.get('book:author'))
+    || cleanCreatorName(meta.get('music:musician_description'))
+    || cleanCreatorName(meta.get('author'))
+    || cleanCreatorName(meta.get('music:musician'));
+  const releaseYear = year(ld?.datePublished || ld?.releaseDate || ld?.startDate
+    || meta.get('book:release_date') || meta.get('music:release_date') || meta.get('video:release_date'));
   const coverUrl = jsonLdImage(ld?.image, url) || normalizeCoverUrl(meta.get('og:image') || meta.get('twitter:image'), url);
   const alt = text(Array.isArray(ld?.alternateName) ? ld.alternateName[0] : ld?.alternateName);
 

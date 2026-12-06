@@ -4,6 +4,7 @@ import {
   CATALOG_SIG_TTL_SECONDS,
   encodeBase64Url,
 } from './shared/catalog-protocol.ts';
+import { sanitizeCreatorText } from './shared/creator-sanitize.ts';
 
 export { CATALOG_EXTRACTOR_VERSION };
 
@@ -223,7 +224,12 @@ export function cover(value: unknown, hosts: string[]): string | undefined {
 }
 
 export function creator(names: unknown[]): string | undefined {
-  return text(names.map(name => text(name, 200)).filter(Boolean).slice(0, 3).join(', '), 200) || undefined;
+  const cleanNames = names
+    .map(name => sanitizeCreatorText(name, 200))
+    .filter((name): name is string => Boolean(name))
+    .slice(0, 3);
+  if (!cleanNames.length) return undefined;
+  return sanitizeCreatorText(cleanNames.join(', '), 200);
 }
 
 export function distinctAlbumTitle(trackTitle: string, rawAlbum: unknown): string | undefined {

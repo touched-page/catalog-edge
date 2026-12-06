@@ -1,3 +1,4 @@
+import { sanitizeCreatorText } from './shared/creator-sanitize.ts';
 import {
   normalizeKnownHdCoverUrl,
   upgradeNaverSeriesCoverUrl,
@@ -60,6 +61,7 @@ async function weread({ query, signal }: ProviderInput): Promise<Candidate[]> {
     if (!externalId || !title || seen.has(externalId)) continue;
     if (!isRelevantQidianRecord(query, title, authorName)) continue;
     seen.add(externalId);
+    const creatorName = sanitizeCreatorText(authorName, 200);
     const rawCover = cover(info.cover, ['.myqcloud.com', '.weread.qq.com', '.qpic.cn']);
     const hiCover = rawCover ? upgradeWeReadCoverUrl(rawCover) : undefined;
     out.push({
@@ -68,7 +70,7 @@ async function weread({ query, signal }: ProviderInput): Promise<Candidate[]> {
       title,
       altTitles: aliases([['zh-CN', title]]),
       mediaType: 'book',
-      creator: authorName || undefined,
+      creator: creatorName,
       releaseYear: year(info.publishTime),
       coverUrl: hiCover || rawCover,
       coverFallbackUrl: hiCover && hiCover !== rawCover ? rawCover : undefined,
@@ -99,6 +101,7 @@ async function qidian({ query, signal }: ProviderInput): Promise<Candidate[]> {
     if (!externalId || !title || seen.has(externalId)) continue;
     if (!isRelevantQidianRecord(query, title, authorName)) continue;
     seen.add(externalId);
+    const creatorName = sanitizeCreatorText(authorName, 200);
     const rawCover = cover(rec.imgUrl, ['.yuewen.com', '.qidian.com', '.qpic.cn']);
     const hiCover = rawCover ? normalizeKnownHdCoverUrl(rawCover) : undefined;
     out.push({
@@ -108,7 +111,7 @@ async function qidian({ query, signal }: ProviderInput): Promise<Candidate[]> {
       altTitles: aliases([['zh-CN', title]]),
       mediaType: 'book',
       subtype: 'web_novel',
-      creator: authorName || undefined,
+      creator: creatorName,
       coverUrl: hiCover || rawCover,
       coverFallbackUrl: hiCover && hiCover !== rawCover ? rawCover : undefined,
       canonicalUrl: `https://book.qidian.com/info/${externalId}/`,
@@ -143,7 +146,7 @@ async function naverseries({ query, signal }: ProviderInput): Promise<Candidate[
 
       seen.add(externalId);
       const authorHtml = /<span\b[^>]*class=["'][^"']*\bauthor\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i.exec(li)?.[1];
-      const creatorName = authorHtml ? text(stripTags(authorHtml), 200) || undefined : undefined;
+      const creatorName = authorHtml ? sanitizeCreatorText(stripTags(authorHtml), 200) : undefined;
       const releaseYear = year(/\b(19\d{2}|20\d{2})\.\d{2}\.\d{2}\.?/.exec(li)?.[1]);
       const isNsfw = /<em\b[^>]*class=["'][^"']*\bn19\b|19금|19over_book/i.test(li);
 
@@ -223,7 +226,7 @@ async function novelpia({ query, signal }: ProviderInput): Promise<Candidate[]> 
       altTitles: aliases([['ko', title]]),
       mediaType: 'book',
       subtype: 'web_novel',
-      creator: text(item.writer_nick, 200) || undefined,
+      creator: sanitizeCreatorText(item.writer_nick, 200),
       releaseYear: year(item.start_date || item.reg_date),
       coverUrl: hiCover || rawCover,
       coverFallbackUrl: hiCover && hiCover !== rawCover ? rawCover : undefined,
@@ -261,7 +264,7 @@ async function bookwalker({ query, signal }: ProviderInput): Promise<Candidate[]
 
     const authorHtml = /<p\b[^>]*class=["'][^"']*t-c-tile-card__info\s+--author[^"']*["'][^>]*>([\s\S]*?)<\/p>/i.exec(card)?.[1];
     const rawAuthor = authorHtml ? stripTags(authorHtml) : '';
-    const creatorName = text(rawAuthor.replace(/^(?:著|作|原作|著者)[：:]\s*/, '').replace(/\s+他$/, ''), 200) || undefined;
+    const creatorName = sanitizeCreatorText(rawAuthor.replace(/^(?:著|作|原作|著者)[：:]\s*/, '').replace(/\s+他$/, ''), 200);
 
     let subtype: string | undefined;
     for (const genreMatch of card.matchAll(/<li\b[^>]*class=["'][^"']*\bt-o-genre-label\b[^"']*["'][^>]*>([\s\S]*?)<\/li>/gi)) {

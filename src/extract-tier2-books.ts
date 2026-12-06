@@ -65,10 +65,10 @@ function extractKakuyomu(html: string, s: ExtractSourceMeta, meta: Map<string, s
         const title = text(w.title);
         if (title) {
           const authorRef = text(asRecord(w.author).__ref, 120);
-          const authorName = authorRef ? text(asRecord(apollo[authorRef]).name, 200) : undefined;
+          const authorName = authorRef ? cleanCreatorName(text(asRecord(apollo[authorRef]).name, 200), 200) : undefined;
           return {
             title,
-            creator: authorName || undefined,
+            creator: authorName,
             releaseYear: year(w.publishedAt || w.lastEpisodePublishedAt),
             coverUrl: normalizeCoverUrl(meta.get('og:image'), baseUrl),
           };
@@ -87,7 +87,7 @@ async function extractNdl(html: string, meta: Map<string, string>, baseUrl: stri
       firstHtmlText(html, [/<h1\b[^>]*>([\s\S]*?)<\/h1>/i]) || extractTitleTag(html),
     [/\s*\|\s*NDL.*$/i, /\s*-\s*国立国会図書館.*$/],
   );
-  let creatorName = text(meta.get('citation_author') || meta.get('dc.creator') || '', 200) || undefined;
+  let creatorName = cleanCreatorName(meta.get('citation_author') || meta.get('dc.creator'), 200);
   let releaseYear = year(meta.get('dc.date') || meta.get('citation_publication_date'));
   let coverUrl = normalizeCoverUrl(meta.get('og:image'), baseUrl);
 
@@ -98,7 +98,8 @@ async function extractNdl(html: string, meta: Map<string, string>, baseUrl: stri
       const openbd = await providerJson(`https://api.openbd.jp/v1/get?isbn=${isbn}`, AbortSignal.timeout(2500));
       const summary = Array.isArray(openbd) ? asRecord(asRecord(openbd[0]).summary) : {};
       if (text(summary.title)) title = text(summary.title);
-      if (text(summary.author)) creatorName = text(summary.author, 200);
+      const openbdCreator = cleanCreatorName(typeof summary.author === 'string' ? summary.author : undefined, 200);
+      if (openbdCreator) creatorName = openbdCreator;
       if (year(summary.pubdate)) releaseYear = year(summary.pubdate);
       coverUrl = normalizeCoverUrl(typeof summary.cover === 'string' ? summary.cover : undefined, baseUrl) ?? coverUrl;
     } catch (error) {
@@ -122,7 +123,10 @@ function extractAo3(html: string, meta: Map<string, string>, baseUrl: string): P
     /<h2\b[^>]*class=["'][^"']*heading[^"']*["'][^>]*>([\s\S]*?)<\/h2>/i,
   ]) || cleanTitle(meta.get('og:title') || extractTitleTag(html), [/\s*-\s*Archive of Our Own.*$/i]);
   if (!title) return null;
-  const creatorName = firstHtmlText(html, [/<a\b[^>]*rel=["']author["'][^>]*>([\s\S]*?)<\/a>/i]) || undefined;
+  const creatorName = cleanCreatorName(
+    firstHtmlText(html, [/<a\b[^>]*rel=["']author["'][^>]*>([\s\S]*?)<\/a>/i]),
+    200,
+  );
   const pubText = firstHtmlText(html, [/<dd\b[^>]*class=["'][^"']*published[^"']*["'][^>]*>([\s\S]*?)<\/dd>/i]);
   const ratingBlock = /<dd\b[^>]*class=["'][^"']*rating\b[^"']*["'][^>]*>([\s\S]*?)<\/dd>/i.exec(html)?.[1] ?? '';
   const isNsfw = /\bExplicit\b/i.test(stripTags(ratingBlock));
@@ -394,9 +398,12 @@ export async function extractTier2Books(
   }
   if (!creatorName && s.namespace !== 'bnf') {
     const bodyHtml = html.replace(/<(?:meta|script|style)\b[\s\S]*?(?:<\/(?:script|style)>|\/>|>)/gi, ' ');
-    const metaCreator = cleanCreatorName(
-      meta.get('og:novel:author') || meta.get('book:author') || meta.get('music:musician') || meta.get('author'),
-    );
+    const metaCreator =
+      cleanCreatorName(meta.get('og:novel:author'))
+      || cleanCreatorName(meta.get('book:author'))
+      || cleanCreatorName(meta.get('music:musician_description'))
+      || cleanCreatorName(meta.get('music:musician'))
+      || cleanCreatorName(meta.get('author'));
     const filteredMetaCreator = metaCreator && !(
       (s.namespace === 'kadokawa' || JP_BUNKO_NS.has(s.namespace)) && KADOKAWA_CORP_RE.test(metaCreator)
     ) && !(s.namespace === 'readmoo' && /^Readmoo(?:讀墨電子書)?$/i.test(metaCreator))
@@ -446,11 +453,12 @@ export async function extractTier2Books(
   }
   if (s.namespace === 'novelpia') isNsfw = isNsfw || detectNovelpiaNsfw(html);
 
+  const finalCreator = cleanCreatorName(creatorName, 200);
   return {
     namespace: s.namespace, externalId: s.externalId, title,
     altTitles: aliases([[inferLocale(title), title]]),
     mediaType, ...(subtype ? { subtype } : {}),
-    ...(creatorName ? { creator: text(creatorName, 200) } : {}),
+    ...(finalCreator ? { creator: finalCreator } : {}),
     ...(releaseYear ? { releaseYear } : {}),
     ...(coverUrl ? { coverUrl } : {}),
     canonicalUrl: s.canonicalUrl, isNsfw,

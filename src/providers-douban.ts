@@ -1,3 +1,4 @@
+import { sanitizeCreatorText } from './shared/creator-sanitize.ts';
 import {
   aliases, asRecord, CATALOG_EXTRACTOR_VERSION, cover, id, providerJson,
   RESULTS_PER_PROVIDER, searchUrl, text, year,
@@ -66,7 +67,7 @@ function mapSuggestRow(raw: unknown, spec: DoubanEndpointSpec): Candidate | null
   if (!externalId || !title) return null;
 
   const subTitle = text(item.sub_title);
-  const creatorText = text(item.author_name || item.performer, 200) || undefined;
+  const creatorText = sanitizeCreatorText(item.author_name || item.performer, 200);
   const releaseYear = year(item.year);
 
   const rawPic = cover(item.pic || item.img, DOUBAN_IMAGE_HOSTS);

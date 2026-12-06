@@ -1,10 +1,11 @@
 import {
-  aliases, asRecord, cover, creator, distinctAlbumTitle, providerJson, records,
+  aliases, asRecord, cover, creator, distinctAlbumTitle, providerJson, providerText, records,
   searchUrl, text, year,
-  type Candidate, type ExtractSourceMeta, type RawUpstreamCaptureHandler,
+  type Candidate, type ExtractSourceMeta, type RawUpstreamCapture, type RawUpstreamCaptureHandler,
 } from './catalog.ts';
-import { normalizeCoverUrl } from './html-utils.ts';
+import { cleanCreatorName, extractMetaTags, normalizeCoverUrl } from './html-utils.ts';
 import { isRateLimitError, mapMusicBrainzRecording, sleepAbortable } from './musicbrainz-helpers.ts';
+import { cleanSpotifyTitle, extractSpotifyHtmlDetails, type SpotifyHtmlDetails } from './spotify-meta.ts';
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -114,9 +115,95 @@ export async function t1Oembed(s: ExtractSourceMeta, signal: AbortSignal, onRaw?
   const endpoint = s.namespace === 'spotify'
     ? searchUrl('https://open.spotify.com/oembed', { url: s.canonicalUrl })
     : searchUrl('https://www.youtube.com/oembed', { url: s.canonicalUrl, format: 'json' });
-  const data = asRecord(await providerJson(endpoint, signal, undefined, onRaw));
-  const title = text(data.title);
+  let oembedRaw: RawUpstreamCapture | undefined;
+  const data = asRecord(await providerJson(
+    endpoint,
+    signal,
+    undefined,
+    onRaw ? (capture => { oembedRaw = capture; }) : undefined,
+  ));
+  const rawTitle = text(data.title);
+  const title = s.namespace === 'spotify' ? cleanSpotifyTitle(rawTitle) : rawTitle;
   if (!title) return null;
+
+  let creatorName = cleanCreatorName(typeof data.author_name === 'string' ? data.author_name : undefined, 200);
+  const oembedCover = normalizeCoverUrl(typeof data.thumbnail_url === 'string' ? data.thumbnail_url : undefined);
+  let coverUrl = oembedCover;
+  let coverFallbackUrl: string | undefined;
+  let releaseYear: number | undefined;
+  let albumTitle: string | undefined;
+  let usedCanonicalRaw = false;
+
+  if (s.namespace === 'spotify' && !creatorName) {
+    let details: SpotifyHtmlDetails | null = null;
+    try {
+      const canonicalHtml = await providerText(s.canonicalUrl, signal, {
+        headers: { 'accept-language': 'en-US,en;q=0.9' },
+      });
+      const canonicalMeta = extractMetaTags(canonicalHtml);
+      const canonicalDetails = extractSpotifyHtmlDetails(canonicalHtml, canonicalMeta, title, s.canonicalUrl);
+      details = canonicalDetails;
+      if (
+        canonicalDetails.creator
+        || canonicalDetails.releaseYear
+        || canonicalDetails.albumTitle
+        || canonicalDetails.coverUrl
+      ) {
+        usedCanonicalRaw = true;
+        onRaw?.({
+          body: canonicalHtml,
+          contentType: 'text/html; charset=utf-8',
+          finalUrl: s.canonicalUrl,
+        });
+      }
+    } catch (error) {
+      console.warn(
+        '[catalog-edge] Spotify canonical HTML enrichment skipped:',
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+
+    if (!details?.creator && !signal.aborted) {
+      const embedUrl = `https://open.spotify.com/embed/${s.externalId}`;
+      try {
+        const embedHtml = await providerText(embedUrl, signal, {
+          headers: { 'accept-language': 'en-US,en;q=0.9' },
+        });
+        const embedMeta = extractMetaTags(embedHtml);
+        const embedDetails = extractSpotifyHtmlDetails(embedHtml, embedMeta, title, embedUrl);
+        details = {
+          creator: details?.creator || embedDetails.creator,
+          releaseYear: details?.releaseYear ?? embedDetails.releaseYear,
+          albumTitle: details?.albumTitle || embedDetails.albumTitle,
+          coverUrl: details?.coverUrl || embedDetails.coverUrl,
+        };
+      } catch (error) {
+        console.warn(
+          '[catalog-edge] Spotify embed HTML enrichment skipped:',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
+
+    if (details) {
+      if (details.creator) creatorName = details.creator;
+      if (details.releaseYear) releaseYear = details.releaseYear;
+      if (details.albumTitle && s.subtypeHint !== 'album' && s.subtypeHint !== 'podcast') {
+        albumTitle = details.albumTitle;
+      }
+      if (details.coverUrl) {
+        coverUrl = details.coverUrl;
+        if (oembedCover && oembedCover !== details.coverUrl) {
+          coverFallbackUrl = oembedCover;
+        }
+      }
+    }
+  }
+
+  if (!usedCanonicalRaw && oembedRaw) {
+    onRaw?.(oembedRaw);
+  }
+
   return {
     namespace: s.namespace,
     externalId: s.externalId,
@@ -124,8 +211,11 @@ export async function t1Oembed(s: ExtractSourceMeta, signal: AbortSignal, onRaw?
     altTitles: aliases([[undefined, title]]),
     mediaType: 'audio',
     subtype: s.subtypeHint,
-    creator: text(data.author_name, 200) || undefined,
-    coverUrl: normalizeCoverUrl(typeof data.thumbnail_url === 'string' ? data.thumbnail_url : undefined),
+    ...(creatorName ? { creator: creatorName } : {}),
+    ...(albumTitle ? { albumTitle } : {}),
+    ...(releaseYear ? { releaseYear } : {}),
+    ...(coverUrl ? { coverUrl } : {}),
+    ...(coverFallbackUrl ? { coverFallbackUrl } : {}),
     canonicalUrl: s.canonicalUrl,
     isNsfw: false,
   };
