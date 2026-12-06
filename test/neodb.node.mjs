@@ -209,6 +209,17 @@ test('NeoDB Tier 1 /v1/extract handles book, tv/season, game, album, podcast and
         external_resources: [{ url: 'https://store.steampowered.com/app/367520' }],
       });
     }
+    if (url.pathname === '/api/performance/4QIrOuQMrHHQEffriXYhFy') {
+      return Response.json({
+        uuid: '4QIrOuQMrHHQEffriXYhFy',
+        url: '/performance/4QIrOuQMrHHQEffriXYhFy',
+        category: 'performance',
+        title: '三体舞台剧',
+        display_title: '三体舞台剧',
+        opening_date: '2016-06-01',
+        playwright: ['刘慈欣'],
+      });
+    }
     throw new Error('unexpected url: ' + url.href);
   });
 
@@ -244,4 +255,13 @@ test('NeoDB Tier 1 /v1/extract handles book, tv/season, game, album, podcast and
   assert.equal(game.candidate.releaseYear, 2017);
   assert.equal(game.candidate.creator, 'Team Cherry');
   assert.deepEqual(game.candidate.relatedSourceKeys, ['steam:367520']);
+
+  const perf = await (await call('/v1/extract?url=' + encodeURIComponent('https://neodb.social/performance/4QIrOuQMrHHQEffriXYhFy') + '&locale=zh-CN')).json();
+  assert.equal(perf.ok, true);
+  assert.equal(perf.tier, 1);
+  assert.equal(perf.source.namespace, 'neodb');
+  assert.equal(perf.source.externalId, 'performance/4QIrOuQMrHHQEffriXYhFy');
+  assert.equal(perf.candidate.mediaType, 'other');
+  assert.equal(perf.candidate.subtype, 'performance');
+  assert.equal(perf.candidate.title, '三体舞台剧');
 });

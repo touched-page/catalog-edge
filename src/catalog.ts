@@ -46,7 +46,7 @@ export interface Candidate {
   externalId: string;
   title: string;
   altTitles?: Record<string, string[]>;
-  mediaType: Exclude<Media, 'all'>;
+  mediaType: Exclude<Media, 'all'> | 'other';
   subtype?: string;
   creator?: string;
   albumTitle?: string;

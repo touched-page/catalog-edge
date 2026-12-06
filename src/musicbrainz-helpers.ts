@@ -100,7 +100,7 @@ export function mapMusicBrainzRecording(rec: Record<string, unknown>, explicitMb
     title,
     altTitles: aliases([[undefined, title]]),
     mediaType: 'audio',
-    subtype: 'music',
+    subtype: 'single',
     creator: creator(credits),
     ...(albumTitle ? { albumTitle } : {}),
     releaseYear: year(rec['first-release-date'] || bestRel.releaseDate),

@@ -178,7 +178,7 @@ async function itunes({ query, signal }: ProviderInput): Promise<Candidate[]> {
     const albumTitle = distinctAlbumTitle(title, item.collectionName);
     return [{
       namespace: 'applemusic', externalId: `song/${trackId}`, title, altTitles: aliases([[undefined, title]]),
-      mediaType: 'audio', subtype: 'music', creator: creator([item.artistName]),
+      mediaType: 'audio', subtype: 'single', creator: creator([item.artistName]),
       ...(albumTitle ? { albumTitle } : {}), releaseYear: year(item.releaseDate),
       coverUrl: art?.replace(/\d+x\d+bb\.(jpg|png|webp)(?=$|\?)/i, '600x600bb.jpg'),
       coverFallbackUrl: art, canonicalUrl: `https://music.apple.com/song/${trackId}`, isNsfw: false,

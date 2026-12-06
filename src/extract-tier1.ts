@@ -20,7 +20,7 @@ const ANILIST_BY_ID_QUERY = `query($id:Int,$type:MediaType){Media(id:$id,type:$t
 const WIKIDATA_MEDIA: Record<string, Pick<Candidate, 'mediaType' | 'subtype'>> = {
   Q11424: { mediaType: 'film', subtype: 'movie' }, Q5398426: { mediaType: 'film', subtype: 'tv' },
   Q1107: { mediaType: 'film', subtype: 'anime' }, Q7889: { mediaType: 'game' },
-  Q131436: { mediaType: 'game', subtype: 'board_game' }, Q482994: { mediaType: 'audio', subtype: 'album' },
+  Q131436: { mediaType: 'game', subtype: 'tabletop' }, Q482994: { mediaType: 'audio', subtype: 'album' },
   Q571: { mediaType: 'book' }, Q7725634: { mediaType: 'book' }, Q8274: { mediaType: 'book', subtype: 'comic' },
   Q747381: { mediaType: 'book', subtype: 'light_novel' },
 };
@@ -371,7 +371,7 @@ async function t1Bgg(s: ExtractSourceMeta, signal: AbortSignal, onRaw?: RawUpstr
   const designers = [...xml.matchAll(/<link\b[^>]*type=["']boardgamedesigner["'][^>]*value=["']([^"']+)["']/gi)].map(m => decodeEntities(m[1]));
   return {
     namespace: 'bgg', externalId: s.externalId, title, altTitles: aliases([[undefined, title]]),
-    mediaType: 'game', subtype: 'board_game', creator: creator(designers),
+    mediaType: 'game', subtype: 'tabletop', creator: creator(designers),
     releaseYear: year(yr), coverUrl: normalizeCoverUrl(img),
     canonicalUrl: s.canonicalUrl, isNsfw: false,
   };

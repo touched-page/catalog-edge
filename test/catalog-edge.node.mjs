@@ -244,7 +244,7 @@ test('itunes fallback queries both songs and albums in parallel without country=
       {
         externalId: 'song/1845819875',
         title: '私奔',
-        subtype: 'music',
+        subtype: 'single',
         creator: 'Jun Zheng',
         albumTitle: '长安长安',
         canonicalUrl: 'https://music.apple.com/song/1845819875',

@@ -529,7 +529,7 @@ test('apex douban.com/(book|movie|music)/subject/<id> canonicalizes and extracts
   );
 });
 
-test('apple music song URLs (?i=trackId and /song/trackId) extract as song/<trackId> with subtype music', async t => {
+test('apple music song URLs (?i=trackId and /song/trackId) extract as song/<trackId> with subtype single, and bgg extracts as tabletop', async t => {
   const { call, calls } = setup(t, (url) => {
     if (url.hostname === 'itunes.apple.com' && url.pathname === '/lookup' && url.searchParams.get('id') === '1845819875') {
       return Response.json({
@@ -546,7 +546,12 @@ test('apple music song URLs (?i=trackId and /song/trackId) extract as song/<trac
         }],
       });
     }
-    throw new Error('unexpected apple lookup: ' + url.href);
+    if (url.hostname === 'boardgamegeek.com' && url.pathname === '/xmlapi2/thing' && url.searchParams.get('id') === '174430') {
+      return new Response('<items><item><name type="primary" value="Gloomhaven"/><yearpublished value="2017"/><link type="boardgamedesigner" value="Isaac Childres"/><image>https://cf.geekdo-images.com/gloomhaven.jpg</image></item></items>', {
+        headers: { 'content-type': 'application/xml; charset=utf-8' },
+      });
+    }
+    throw new Error('unexpected apple/bgg lookup: ' + url.href);
   });
 
   const viaQuery = await (await call('/v1/extract?url=' + encodeURIComponent('https://music.apple.com/us/album/%E7%A7%81%E5%A5%94/1845819682?i=1845819875'))).json();
@@ -556,13 +561,22 @@ test('apple music song URLs (?i=trackId and /song/trackId) extract as song/<trac
   assert.equal(viaQuery.source.externalId, 'song/1845819875');
   assert.equal(viaQuery.source.canonicalUrl, 'https://music.apple.com/song/1845819875');
   assert.equal(viaQuery.candidate.title, '私奔');
-  assert.equal(viaQuery.candidate.subtype, 'music');
+  assert.equal(viaQuery.candidate.subtype, 'single');
   assert.equal(viaQuery.candidate.creator, 'Jun Zheng');
   assert.equal(viaQuery.candidate.coverUrl, 'https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg');
 
   const viaPath = await (await call('/v1/extract?url=' + encodeURIComponent('https://music.apple.com/us/song/%E7%A7%81%E5%A5%94/1845819875'))).json();
   assert.equal(viaPath.ok, true);
   assert.equal(viaPath.source.externalId, 'song/1845819875');
-  assert.equal(viaPath.candidate.subtype, 'music');
+  assert.equal(viaPath.candidate.subtype, 'single');
   assert.equal(calls.length, 1);
+
+  const bgg = await (await call('/v1/extract?url=' + encodeURIComponent('https://boardgamegeek.com/boardgame/174430/gloomhaven'))).json();
+  assert.equal(bgg.ok, true);
+  assert.equal(bgg.tier, 1);
+  assert.equal(bgg.source.namespace, 'bgg');
+  assert.equal(bgg.candidate.mediaType, 'game');
+  assert.equal(bgg.candidate.subtype, 'tabletop');
+  assert.equal(bgg.candidate.title, 'Gloomhaven');
+  assert.equal(bgg.candidate.creator, 'Isaac Childres');
 });

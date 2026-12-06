@@ -69,13 +69,13 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
   [['music.apple.com', 'itunes.apple.com'], (u, _h, path) => {
     const song = /^\/(?:[a-z]{2}\/)?song\/(?:[^/]+\/)?(\d+)/i.exec(path);
     if (song) {
-      return meta('applemusic', `song/${song[1]}`, `https://music.apple.com/song/${song[1]}`, { mediaTypeHint: 'audio', subtypeHint: 'music' });
+      return meta('applemusic', `song/${song[1]}`, `https://music.apple.com/song/${song[1]}`, { mediaTypeHint: 'audio', subtypeHint: 'single' });
     }
     const album = /^\/(?:[a-z]{2}\/)?album\/(?:[^/]+\/)?(\d+)/i.exec(path);
     if (!album) return null;
     const trackIds = u.searchParams.getAll('i');
     if (trackIds.length === 1 && /^\d+$/.test(trackIds[0])) {
-      return meta('applemusic', `song/${trackIds[0]}`, `https://music.apple.com/song/${trackIds[0]}`, { mediaTypeHint: 'audio', subtypeHint: 'music' });
+      return meta('applemusic', `song/${trackIds[0]}`, `https://music.apple.com/song/${trackIds[0]}`, { mediaTypeHint: 'audio', subtypeHint: 'single' });
     }
     if (trackIds.length > 0) return null;
     return meta('applemusic', album[1], `https://music.apple.com/album/${album[1]}`, { mediaTypeHint: 'audio', subtypeHint: 'album' });
@@ -87,7 +87,7 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
       const kind = m[1].toLowerCase();
       const mbid = m[2].toLowerCase();
       if (kind === 'recording') {
-        return meta('musicbrainz', `recording/${mbid}`, `https://musicbrainz.org/recording/${mbid}`, { mediaTypeHint: 'audio', subtypeHint: 'music' });
+        return meta('musicbrainz', `recording/${mbid}`, `https://musicbrainz.org/recording/${mbid}`, { mediaTypeHint: 'audio', subtypeHint: 'single' });
       }
       return meta('musicbrainz', mbid, `https://musicbrainz.org/${kind}/${mbid}`, { mediaTypeHint: 'audio', subtypeHint: 'album' });
     }),
@@ -170,7 +170,7 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
   rx(['archiveofourown.org', 'www.archiveofourown.org'], /^\/works\/(\d+)/,
     m => meta('ao3', m[1], `https://archiveofourown.org/works/${m[1]}`, { mediaTypeHint: 'book', subtypeHint: 'web_novel' })),
   rx(['boardgamegeek.com', 'www.boardgamegeek.com'], /^\/boardgame\/(\d+)/,
-    m => meta('bgg', m[1], `https://boardgamegeek.com/boardgame/${m[1]}`, { mediaTypeHint: 'game', subtypeHint: 'board_game' })),
+    m => meta('bgg', m[1], `https://boardgamegeek.com/boardgame/${m[1]}`, { mediaTypeHint: 'game', subtypeHint: 'tabletop' })),
   rx(['xiaoyuzhoufm.com', 'www.xiaoyuzhoufm.com'], /^\/(podcast|episode)\/([a-z0-9]+)/i,
     m => meta('xiaoyuzhou', `${m[1].toLowerCase()}/${m[2]}`, `https://www.xiaoyuzhoufm.com/${m[1].toLowerCase()}/${m[2]}`, { mediaTypeHint: 'audio', subtypeHint: 'podcast' })),
   rx(['wikidata.org', 'www.wikidata.org'], /^\/(?:wiki|entity)\/(Q\d+)/i,
@@ -180,7 +180,7 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
   rx(['open.spotify.com'], /^\/(?:intl-[a-z-]+\/)?(album|track|show|episode)\/([a-zA-Z0-9]+)/,
     m => meta('spotify', `${m[1]}/${m[2]}`, `https://open.spotify.com/${m[1]}/${m[2]}`, {
       mediaTypeHint: 'audio',
-      subtypeHint: m[1] === 'show' || m[1] === 'episode' ? 'podcast' : m[1] === 'track' ? 'music' : 'album',
+      subtypeHint: m[1] === 'show' || m[1] === 'episode' ? 'podcast' : m[1] === 'track' ? 'single' : 'album',
     })),
   [['music.youtube.com'], (u) => {
     const vid = u.searchParams.get('v') ?? u.searchParams.get('list') ?? '';
@@ -267,7 +267,7 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
     return kind && /^\d+$/.test(id)
       ? meta('netease', `${kind}/${id}`, `https://music.163.com/${kind}?id=${id}`, {
           mediaTypeHint: 'audio',
-          subtypeHint: kind === 'song' ? 'music' : 'album',
+          subtypeHint: kind === 'song' ? 'single' : 'album',
         })
       : null;
   }],
@@ -286,7 +286,7 @@ const EXACT_RULES: Array<[readonly string[], Classifier]> = [
             : prefix === 'game' ? { mediaTypeHint: 'game' as const }
               : prefix === 'album' ? { mediaTypeHint: 'audio' as const, subtypeHint: 'album' }
                 : prefix === 'podcast' ? { mediaTypeHint: 'audio' as const, subtypeHint: 'podcast' }
-                  : { mediaTypeHint: 'film' as const, subtypeHint: 'performance' };
+                  : { mediaTypeHint: 'other' as const, subtypeHint: 'performance' };
       return meta('neodb', extId, `https://neodb.social/${extId}`, hint);
     }),
 ];

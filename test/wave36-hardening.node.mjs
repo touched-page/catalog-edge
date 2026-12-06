@@ -216,7 +216,7 @@ test('Wave 36: ypshuo /novel/:id.html, KADOKAWA creator cleanup, ciweimao no-err
   assert.equal(amT2.candidate.externalId, 'song/1845819875');
   assert.equal(amT2.candidate.title, '私奔');
   assert.equal(amT2.candidate.creator, 'Jun Zheng');
-  assert.equal(amT2.candidate.subtype, 'music');
+  assert.equal(amT2.candidate.subtype, 'single');
 
   const rm = await (await call('/v1/extract?url=' + encodeURIComponent('https://readmoo.com/book/210150141000101'))).json();
   assert.equal(rm.ok, true);
@@ -235,7 +235,7 @@ test('Wave 36: ypshuo /novel/:id.html, KADOKAWA creator cleanup, ciweimao no-err
   assert.equal(ncm.candidate.title, '晴天');
   assert.equal(ncm.candidate.creator, '周杰伦');
   assert.equal(ncm.candidate.albumTitle, '叶惠美');
-  assert.equal(ncm.candidate.subtype, 'music');
+  assert.equal(ncm.candidate.subtype, 'single');
   assert.equal(ncm.candidate.releaseYear, 2003);
 
   const dbm = await (await call('/v1/extract?url=' + encodeURIComponent('https://music.douban.com/subject/1401853/'))).json();
@@ -244,7 +244,7 @@ test('Wave 36: ypshuo /novel/:id.html, KADOKAWA creator cleanup, ciweimao no-err
 
   const sp = await (await call('/v1/extract?url=' + encodeURIComponent('https://open.spotify.com/track/6rqhFgbbKwnb9MLmUQDhG6'))).json();
   assert.equal(sp.ok, true);
-  assert.equal(sp.candidate.subtype, 'music');
+  assert.equal(sp.candidate.subtype, 'single');
 
   // OpenLibrary skips < 3 char queries with 0 upstream calls
   const beforeOl = calls.length;
@@ -312,7 +312,7 @@ test('Wave 36: MusicBrainz recording + release-group parallel search, partial-50
   assert.equal(searchRes.candidates.length, 2);
   assert.equal(searchRes.candidates[0].externalId, `recording/${REC_ID}`);
   assert.equal(searchRes.candidates[0].canonicalUrl, `https://musicbrainz.org/recording/${REC_ID}`);
-  assert.equal(searchRes.candidates[0].subtype, 'music');
+  assert.equal(searchRes.candidates[0].subtype, 'single');
   assert.equal(searchRes.candidates[0].creator, '曾轶可');
   assert.equal(searchRes.candidates[0].albumTitle, 'Anti!Yico');
   assert.equal(searchRes.candidates[0].coverUrl, `https://coverartarchive.org/release-group/${RG_ID}/front-500`);
@@ -336,7 +336,7 @@ test('Wave 36: MusicBrainz recording + release-group parallel search, partial-50
   assert.equal(ext.source.externalId, `recording/${REC_ID}`);
   assert.equal(ext.source.canonicalUrl, `https://musicbrainz.org/recording/${REC_ID}`);
   assert.equal(ext.candidate.title, '私奔');
-  assert.equal(ext.candidate.subtype, 'music');
+  assert.equal(ext.candidate.subtype, 'single');
   assert.equal(ext.candidate.albumTitle, 'Anti!Yico');
   assert.equal(ext.candidate.coverUrl, `https://coverartarchive.org/release-group/${RG_ID}/front-500`);
 });

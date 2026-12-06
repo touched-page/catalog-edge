@@ -43,7 +43,7 @@ function mapNeodbCategory(
   if (cat === 'music' || prefix === 'album') return { mediaType: 'audio', subtype: 'album' };
   if (cat === 'podcast' || prefix === 'podcast') return { mediaType: 'audio', subtype: 'podcast' };
   if (allowPerformance && (cat === 'performance' || prefix === 'performance')) {
-    return { mediaType: 'film', subtype: 'performance' };
+    return { mediaType: 'other', subtype: 'performance' };
   }
   return null;
 }

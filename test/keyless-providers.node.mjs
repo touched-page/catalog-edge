@@ -210,7 +210,7 @@ test('individual keyless provider routes normalize fields, locale, and NSFW flag
   const mbRes = await (await call('/v1/musicbrainz/search?q=ok+computer')).json();
   assert.equal(mbRes.candidates.length, 2);
   assert.equal(mbRes.candidates[0].externalId, 'recording/3d5f5b21-c05f-4c7d-8ae2-76b56292f7c3');
-  assert.equal(mbRes.candidates[0].subtype, 'music');
+  assert.equal(mbRes.candidates[0].subtype, 'single');
   assert.equal(mbRes.candidates[0].albumTitle, 'OK Computer');
   assert.equal(mbRes.candidates[0].coverUrl, 'https://coverartarchive.org/release-group/f5093c06-23e3-404f-aeaa-40f72885ee3a/front-500');
   assert.equal(mbRes.candidates[1].externalId, 'f5093c06-23e3-404f-aeaa-40f72885ee3a');
